@@ -1,0 +1,56 @@
+<svg width="800" height="500" xmlns="http://www.w3.org/2000/svg">
+  <rect width="800" height="500" fill="#f5f5f5"/>
+  <text x="400" y="40" text-anchor="middle" font-family="Arial" font-size="24" font-weight="bold" fill="#333">Figure 3.2: Finance Module Dashboard</text>
+  <text x="400" y="70" text-anchor="middle" font-family="Arial" font-size="14" fill="#666">[Placeholder - Insert Finance Screen Screenshot Here]</text>
+  
+  <!-- Summary Cards -->
+  <rect x="50" y="90" width="700" height="120" rx="12" fill="#fff" stroke="#e0e0e0" stroke-width="1"/>
+  <text x="400" y="120" text-anchor="middle" font-family="Arial" font-size="16" font-weight="bold" fill="#333">This Month</text>
+  
+  <rect x="80" y="130" width="200" height="70" rx="8" fill="#e8f5e9" stroke="#388e3c" stroke-width="1"/>
+  <text x="180" y="158" text-anchor="middle" font-family="Arial" font-size="12" fill="#388e3c">💰 Income</text>
+  <text x="180" y="185" text-anchor="middle" font-family="Arial" font-size="22" font-weight="bold" fill="#388e3c">+$4,250.00</text>
+  
+  <rect x="300" y="130" width="200" height="70" rx="8" fill="#fce4ec" stroke="#c2185b" stroke-width="1"/>
+  <text x="400" y="158" text-anchor="middle" font-family="Arial" font-size="12" fill="#c2185b">💸 Expenses</text>
+  <text x="400" y="185" text-anchor="middle" font-family="Arial" font-size="22" font-weight="bold" fill="#c2185b">-$2,180.50</text>
+  
+  <rect x="520" y="130" width="200" height="70" rx="8" fill="#e3f2fd" stroke="#1976d2" stroke-width="1"/>
+  <text x="620" y="158" text-anchor="middle" font-family="Arial" font-size="12" fill="#1976d2">💵 Balance</text>
+  <text x="620" y="185" text-anchor="middle" font-family="Arial" font-size="22" font-weight="bold" fill="#1976d2">+$2,069.50</text>
+  
+  <!-- Budgets -->
+  <rect x="50" y="230" width="320" height="240" rx="12" fill="#fff" stroke="#e0e0e0" stroke-width="1"/>
+  <text x="210" y="260" text-anchor="middle" font-family="Arial" font-size="16" font-weight="bold" fill="#333">Budgets</text>
+  
+  <rect x="70" y="280" width="280" height="40" rx="6" fill="#e8f5e9" stroke="#388e3c" stroke-width="1"/>
+  <text x="210" y="308" text-anchor="middle" font-family="Arial" font-size="12" fill="#333">Food & Dining: $450 / $600 (75%)</text>
+  <rect x="80" y="290" width="240" height="8" rx="4" fill="#c8e6c9"/>
+  <rect x="80" y="290" width="180" height="8" rx="4" fill="#388e3c"/>
+  
+  <rect x="70" y="330" width="280" height="40" rx="6" fill="#fff3e0" stroke="#f57c00" stroke-width="1"/>
+  <text x="210" y="358" text-anchor="middle" font-family="Arial" font-size="12" fill="#333">Transport: $180 / $200 (90%)</text>
+  <rect x="80" y="340" width="240" height="8" rx="4" fill="#ffe0b2"/>
+  <rect x="80" y="340" width="216" height="8" rx="4" fill="#f57c00"/>
+  
+  <rect x="70" y="380" width="280" height="40" rx="6" fill="#e3f2fd" stroke="#1976d2" stroke-width="1"/>
+  <text x="210" y="408" text-anchor="middle" font-family="Arial" font-size="12" fill="#333">Shopping: $320 / $500 (64%)</text>
+  <rect x="80" y="390" width="240" height="8" rx="4" fill="#bbdefb"/>
+  <rect x="80" y="390" width="154" height="8" rx="4" fill="#1976d2"/>
+  
+  <rect x="70" y="430" width="280" height="30" rx="6" fill="#f5f5f5" stroke="#ddd" stroke-width="1" stroke-dasharray="5,5"/>
+  <text x="210" y="450" text-anchor="middle" font-family="Arial" font-size="12" fill="#999">+ Add Budget</text>
+  
+  <!-- Recent Transactions -->
+  <rect x="430" y="230" width="320" height="240" rx="12" fill="#fff" stroke="#e0e0e0" stroke-width="1"/>
+  <text x="590" y="260" text-anchor="middle" font-family="Arial" font-size="16" font-weight="bold" fill="#333">Recent Transactions</text>
+  <text x="590" y="300" text-anchor="middle" font-family="Arial" font-size="13" fill="#333">🍔 Burger King  -$15.50  2h ago</text>
+  <text x="590" y="330" text-anchor="middle" font-family="Arial" font-size="13" fill="#388e3c">💰 Salary Deposit  +$3,500.00  Yesterday</text>
+  <text x="590" y="360" text-anchor="middle" font-family="Arial" font-size="13" fill="#333">🚌 Uber  -$22.00  Yesterday</text>
+  <text x="590" y="390" text-anchor="middle" font-family="Arial" font-size="13" fill="#333">🛒 Grocery Store  -$87.30  2 days ago</text>
+  <text x="590" y="420" text-anchor="middle" font-family="Arial" font-size="13" fill="#333">☕ Starbucks  -$5.75  3 days ago</text>
+  
+  <!-- Quick Actions -->
+  <rect x="50" y="480" width="700" height="60" rx="12" fill="#fff" stroke="#e0e0e0" stroke-width="1"/>
+  <text x="400" y="520" text-anchor="middle" font-family="Arial" font-size="14" fill="#666">Quick Actions: [+ Expense]  [+ Income]  [Set Budget]</text>
+</svg>

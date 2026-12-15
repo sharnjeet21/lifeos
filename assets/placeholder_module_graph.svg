@@ -1,0 +1,78 @@
+<svg width="800" height="500" xmlns="http://www.w3.org/2000/svg">
+  <rect width="800" height="500" fill="#f5f5f5"/>
+  <text x="400" y="40" text-anchor="middle" font-family="Arial" font-size="24" font-weight="bold" fill="#333">Figure 2.2: Gradle Module Dependency Graph</text>
+  
+  <!-- App at top -->
+  <rect x="330" y="70" width="140" height="50" rx="8" fill="#e3f2fd" stroke="#1976d2" stroke-width="2"/>
+  <text x="400" y="105" text-anchor="middle" font-family="Arial" font-size="14" font-weight="bold" fill="#1976d2">app</text>
+  
+  <!-- Feature modules row -->
+  <rect x="30" y="160" width="130" height="50" rx="8" fill="#fff3e0" stroke="#f57c00" stroke-width="2"/>
+  <text x="95" y="195" text-anchor="middle" font-family="Arial" font-size="12" font-weight="bold" fill="#f57c00">feature-health</text>
+  
+  <rect x="180" y="160" width="130" height="50" rx="8" fill="#fff3e0" stroke="#f57c00" stroke-width="2"/>
+  <text x="245" y="195" text-anchor="middle" font-family="Arial" font-size="12" font-weight="bold" fill="#f57c00">feature-finance</text>
+  
+  <rect x="330" y="160" width="140" height="50" rx="8" fill="#fff3e0" stroke="#f57c00" stroke-width="2"/>
+  <text x="400" y="195" text-anchor="middle" font-family="Arial" font-size="12" font-weight="bold" fill="#f57c00">feature-scheduler</text>
+  
+  <rect x="490" y="160" width="120" height="50" rx="8" fill="#fff3e0" stroke="#f57c00" stroke-width="2"/>
+  <text x="550" y="195" text-anchor="middle" font-family="Arial" font-size="12" font-weight="bold" fill="#f57c00">feature-focus</text>
+  
+  <rect x="630" y="160" width="130" height="50" rx="8" fill="#fff3e0" stroke="#f57c00" stroke-width="2"/>
+  <text x="695" y="195" text-anchor="middle" font-family="Arial" font-size="12" font-weight="bold" fill="#f57c00">feature-safety</text>
+  
+  <!-- Second row features -->
+  <rect x="95" y="240" width="130" height="50" rx="8" fill="#fff3e0" stroke="#f57c00" stroke-width="2"/>
+  <text x="160" y="275" text-anchor="middle" font-family="Arial" font-size="12" font-weight="bold" fill="#f57c00">feature-lifelog</text>
+  
+  <rect x="245" y="240" width="120" height="50" rx="8" fill="#fff3e0" stroke="#f57c00" stroke-width="2"/>
+  <text x="305" y="275" text-anchor="middle" font-family="Arial" font-size="12" font-weight="bold" fill="#f57c00">feature-ai</text>
+  
+  <rect x="395" y="240" width="160" height="50" rx="8" fill="#fff3e0" stroke="#f57c00" stroke-width="2"/>
+  <text x="475" y="275" text-anchor="middle" font-family="Arial" font-size="12" font-weight="bold" fill="#f57c00">feature-automation</text>
+  
+  <rect x="575" y="240" width="120" height="50" rx="8" fill="#e8f5e9" stroke="#388e3c" stroke-width="2"/>
+  <text x="635" y="275" text-anchor="middle" font-family="Arial" font-size="12" font-weight="bold" fill="#388e3c">core-ui</text>
+  
+  <!-- Core modules row -->
+  <rect x="50" y="330" width="140" height="50" rx="8" fill="#e8f5e9" stroke="#388e3c" stroke-width="2"/>
+  <text x="120" y="365" text-anchor="middle" font-family="Arial" font-size="12" font-weight="bold" fill="#388e3c">core-common</text>
+  
+  <rect x="220" y="330" width="140" height="50" rx="8" fill="#e8f5e9" stroke="#388e3c" stroke-width="2"/>
+  <text x="290" y="365" text-anchor="middle" font-family="Arial" font-size="12" font-weight="bold" fill="#388e3c">core-domain</text>
+  
+  <rect x="390" y="330" width="120" height="50" rx="8" fill="#e8f5e9" stroke="#388e3c" stroke-width="2"/>
+  <text x="450" y="365" text-anchor="middle" font-family="Arial" font-size="12" font-weight="bold" fill="#388e3c">core-data</text>
+  
+  <rect x="540" y="330" width="120" height="50" rx="8" fill="#fce4ec" stroke="#c2185b" stroke-width="2"/>
+  <text x="600" y="365" text-anchor="middle" font-family="Arial" font-size="12" font-weight="bold" fill="#c2185b">core-ml</text>
+  
+  <!-- Arrows from app to features -->
+  <path d="M400 120 L365 160" stroke="#1976d2" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+  <path d="M400 120 L400 160" stroke="#1976d2" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+  <path d="M400 120 L550 160" stroke="#1976d2" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+  <path d="M400 120 L695 160" stroke="#1976d2" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+  <path d="M400 120 L245 160" stroke="#1976d2" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+  
+  <!-- Arrows features to second row -->
+  <path d="M305 210 L305 240" stroke="#f57c00" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+  <path d="M475 210 L475 240" stroke="#f57c00" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+  
+  <!-- Arrows to core -->
+  <path d="M160 290 L120 330" stroke="#f57c00" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+  <path d="M305 290 L290 330" stroke="#f57c00" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+  <path d="M475 290 L450 330" stroke="#f57c00" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+  <path d="M635 290 L600 330" stroke="#388e3c" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+  
+  <!-- core-common, domain, data, ml connections -->
+  <path d="M120 380 L290 330" stroke="#388e3c" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+  <path d="M290 380 L450 330" stroke="#388e3c" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+  <path d="M450 380 L600 330" stroke="#388e3c" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+  
+  <defs>
+    <marker id="arrowhead" markerWidth="8" markerHeight="5" refX="8" refY="2.5" orient="auto">
+      <polygon points="0 0, 8 2.5, 0 5" fill="#999"/>
+    </marker>
+  </defs>
+</svg>

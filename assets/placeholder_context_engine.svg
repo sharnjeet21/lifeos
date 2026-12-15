@@ -1,0 +1,98 @@
+<svg width="800" height="500" xmlns="http://www.w3.org/2000/svg">
+  <rect width="800" height="500" fill="#f5f5f5"/>
+  <text x="400" y="40" text-anchor="middle" font-family="Arial" font-size="24" font-weight="bold" fill="#333">Figure 4.1: Context Engine Signal Fusion Pipeline</text>
+  <text x="400" y="70" text-anchor="middle" font-family="Arial" font-size="14" fill="#666">[Placeholder - Insert Context Engine Flowchart Here]</text>
+  
+  <!-- Signal Sources -->
+  <rect x="30" y="90" width="150" height="380" rx="8" fill="#e3f2fd" stroke="#1976d2" stroke-width="1"/>
+  <text x="105" y="120" text-anchor="middle" font-family="Arial" font-size="12" font-weight="bold" fill="#1976d2">Signal Sources</text>
+  
+  <rect x="40" y="140" width="130" height="35" rx="5" fill="#bbdefb"/>
+  <text x="105" y="163" text-anchor="middle" font-family="Arial" font-size="11" fill="#333">🏃 Activity Recognition</text>
+  <text x="105" y="180" text-anchor="middle" font-family="Arial" font-size="9" fill="#666">Walking, Running, Driving...</text>
+  
+  <rect x="40" y="190" width="130" height="35" rx="5" fill="#bbdefb"/>
+  <text x="105" y="213" text-anchor="middle" font-family="Arial" font-size="11" fill="#333">📍 Location / Geofence</text>
+  <text x="105" y="230" text-anchor="middle" font-family="Arial" font-size="9" fill="#666">Home, Work, Places API</text>
+  
+  <rect x="40" y="240" width="130" height="35" rx="5" fill="#bbdefb"/>
+  <text x="105" y="263" text-anchor="middle" font-family="Arial" font-size="11" fill="#333">📅 Calendar</text>
+  <text x="105" y="280" text-anchor="middle" font-family="Arial" font-size="9" fill="#666">Events, Locations</text>
+  
+  <rect x="40" y="290" width="130" height="35" rx="5" fill="#bbdefb"/>
+  <text x="105" y="313" text-anchor="middle" font-family="Arial" font-size="11" fill="#333">❤️ Health Connect</text>
+  <text x="105" y="330" text-anchor="middle" font-family="Arial" font-size="9" fill="#666">Workout, Sleep State</text>
+  
+  <rect x="40" y="340" width="130" height="35" rx="5" fill="#bbdefb"/>
+  <text x="105" y="363" text-anchor="middle" font-family="Arial" font-size="11" fill="#333">📱 Usage Stats</text>
+  <text x="105" y="380" text-anchor="middle" font-family="Arial" font-size="9" fill="#666">Foreground App Category</text>
+  
+  <rect x="40" y="390" width="130" height="35" rx="5" fill="#bbdefb"/>
+  <text x="105" y="413" text-anchor="middle" font-family="Arial" font-size="11" fill="#333">📊 Sensors</text>
+  <text x="105" y="430" text-anchor="middle" font-family="Arial" font-size="9" fill="#666">Accelerometer, Light</text>
+  
+  <rect x="40" y="440" width="130" height="35" rx="5" fill="#bbdefb"/>
+  <text x="105" y="463" text-anchor="middle" font-family="Arial" font-size="11" fill="#333">🕐 Time</text>
+  <text x="105" y="480" text-anchor="middle" font-family="Arial" font-size="9" fill="#666">Hour, Day, Schedule</text>
+  
+  <!-- Arrows to fusion -->
+  <path d="M180 158 L220 158" stroke="#1976d2" stroke-width="2" marker-end="url(#arrowhead)"/>
+  <path d="M180 208 L220 208" stroke="#1976d2" stroke-width="2" marker-end="url(#arrowhead)"/>
+  <path d="M180 258 L220 258" stroke="#1976d2" stroke-width="2" marker-end="url(#arrowhead)"/>
+  <path d="M180 308 L220 308" stroke="#1976d2" stroke-width="2" marker-end="url(#arrowhead)"/>
+  <path d="M180 358 L220 358" stroke="#1976d2" stroke-width="2" marker-end="url(#arrowhead)"/>
+  <path d="M180 408 L220 408" stroke="#1976d2" stroke-width="2" marker-end="url(#arrowhead)"/>
+  <path d="M180 458 L220 458" stroke="#1976d2" stroke-width="2" marker-end="url(#arrowhead)"/>
+  
+  <!-- Fusion Engine -->
+  <rect x="220" y="90" width="360" height="380" rx="12" fill="#fff" stroke="#388e3c" stroke-width="2"/>
+  <text x="400" y="120" text-anchor="middle" font-family="Arial" font-size="16" font-weight="bold" fill="#388e3c">Context Fusion Engine</text>
+  
+  <text x="400" y="155" text-anchor="middle" font-family="Arial" font-size="12" fill="#333">Weighted Scoring per Context Type</text>
+  
+  <!-- Context Types with scores -->
+  <rect x="240" y="170" width="320" height="35" rx="5" fill="#e8f5e9"/>
+  <text x="400" y="193" text-anchor="middle" font-family="Arial" font-size="11" fill="#333">AT_HOME (0.85) ← Location: Home (0.9), Time: Evening (0.7), Activity: Still (0.8)</text>
+  
+  <rect x="240" y="215" width="320" height="35" rx="5" fill="#fff3e0"/>
+  <text x="400" y="238" text-anchor="middle" font-family="Arial" font-size="11" fill="#333">AT_WORK (0.72) ← Calendar: Meeting (0.8), Location: Office (0.8), Time: Weekday (0.6)</text>
+  
+  <rect x="240" y="260" width="320" height="35" rx="5" fill="#fce4ec"/>
+  <text x="400" y="283" text-anchor="middle" font-family="Arial" font-size="11" fill="#333">COMMUTING (0.68) ← Activity: Driving (0.9), Location: Transit (0.7), Time: Rush Hour (0.5)</text>
+  
+  <rect x="240" y="305" width="320" height="35" rx="5" fill="#fff"/>
+  <text x="400" y="328" text-anchor="middle" font-family="Arial" font-size="11" fill="#666">EXERCISING (0.45) ← Health: Workout Active (0.9), Activity: Running (0.3)</text>
+  
+  <rect x="240" y="350" width="320" height="35" rx="5" fill="#fff"/>
+  <text x="400" y="373" text-anchor="middle" font-family="Arial" font-size="11" fill="#666">SLEEPING (0.30) ← Health: Sleep Session (0.8), Time: Night (0.4), Activity: Still (0.6)</text>
+  
+  <rect x="240" y="395" width="320" height="35" rx="5" fill="#fff"/>
+  <text x="400" y="418" text-anchor="middle" font-family="Arial" font-size="11" fill="#666">FOCUS_WORK (0.25) ← Usage: IDE (0.7), Focus: Active (0.8), Time: Morning (0.3)</text>
+  
+  <!-- Hysteresis note -->
+  <rect x="240" y="440" width="320" height="30" rx="5" fill="#fff3e0" stroke="#f57c00" stroke-width="1"/>
+  <text x="400" y="462" text-anchor="middle" font-family="Arial" font-size="10" fill="#f57c00">⚠️ Hysteresis: Min 5 min per context to prevent rapid toggling</text>
+  
+  <!-- Output -->
+  <rect x="600" y="90" width="170" height="380" rx="12" fill="#f3e5f5" stroke="#7b1fa2" stroke-width="2"/>
+  <text x="685" y="120" text-anchor="middle" font-family="Arial" font-size="14" font-weight="bold" fill="#7b1fa2">Output</text>
+  
+  <rect x="610" y="150" width="150" height="80" rx="8" fill="#e1bee7"/>
+  <text x="685" y="182" text-anchor="middle" font-family="Arial" font-size="13" font-weight="bold" fill="#7b1fa2">Current Context</text>
+  <text x="685" y="205" text-anchor="middle" font-family="Arial" font-size="18" font-weight="bold" fill="#7b1fa2">AT_HOME</text>
+  <text x="685" y="225" text-anchor="middle" font-family="Arial" font-size="11" fill="#666">Confidence: 0.85</text>
+  
+  <path d="M580 200 L600 200" stroke="#7b1fa2" stroke-width="2" marker-end="url(#arrowhead)"/>
+  
+  <rect x="610" y="260" width="150" height="80" rx="8" fill="#e1bee7"/>
+  <text x="685" y="292" text-anchor="middle" font-family="Arial" font-size="13" font-weight="bold" fill="#7b1fa2">ContextEvent</text>
+  <text x="685" y="315" text-anchor="middle" font-family="Arial" font-size="11" fill="#333">→ Room Database</text>
+  <text x="685" y="335" text-anchor="middle" font-family="Arial" font-size="11" fill="#333">→ Flow to UI</text>
+  <text x="685" y="355" text-anchor="middle" font-family="Arial" font-size="11" fill="#333">→ Automation Engine</text>
+  
+  <defs>
+    <marker id="arrowhead" markerWidth="8" markerHeight="5" refX="8" refY="2.5" orient="auto">
+      <polygon points="0 0, 8 2.5, 0 5" fill="#999"/>
+    </marker>
+  </defs>
+</svg>

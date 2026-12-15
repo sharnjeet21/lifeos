@@ -1,0 +1,28 @@
+# Gradle / Android
+.gradle/
+build/
+**/build/
+local.properties
+*.iml
+.idea/
+.kotlin/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# OS / Tooling / Logs
+.DS_Store
+.claude/
+.buildcheck/
+report-build/
+*.log
+
+# Secrets / Signing / Firebase
+*.jks
+*.keystore
+.env
+google-services.json
+
+# Large binaries & ML models (>100 MB GitHub limit)
+*.gguf
+core-ml/libs/llamatik-clean.aar

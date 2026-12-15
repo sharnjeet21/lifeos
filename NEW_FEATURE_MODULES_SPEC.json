@@ -1,0 +1,1753 @@
+{
+  "feature-voice": {
+    "moduleName": "feature-voice",
+    "purpose": "On-device voice processing with Whisper.cpp ASR and Piper TTS, voice commands, voice notes transcription, and hands-free interaction",
+    "domainModels": [
+      {
+        "name": "VoiceCommand",
+        "file": "VoiceModels.kt",
+        "definition": "@Entity(tableName = \"VoiceCommand\")\ndata class VoiceCommand(\n    @PrimaryKey(autoGenerate = true) val id: Long = 0,\n    val commandText: String,\n    val intent: VoiceIntent,\n    val confidence: Float,\n    val timestamp: Instant = Instant.now(),\n    val isExecuted: Boolean = false,\n    val executionResult: String? = null,\n    val context: Map<String, String> = emptyMap()\n)",
+        "enums": [
+          "enum class VoiceIntent { NAVIGATE, CREATE_NOTE, SET_TIMER, START_FOCUS, LOG_HEALTH, LOG_FINANCE, ADD_CALENDAR, SET_REMINDER, QUERY_AI, CONTROL_HOME, UNKNOWN }"
+        ]
+      },
+      {
+        "name": "VoiceNote",
+        "file": "VoiceModels.kt",
+        "definition": "@Entity(tableName = \"VoiceNote\")\ndata class VoiceNote(\n    @PrimaryKey(autoGenerate = true) val id: Long = 0,\n    val title: String,\n    val audioPath: String,\n    val transcription: String?,\n    val language: String = \"en\",\n    val durationSeconds: Int,\n    val timestamp: Instant = Instant.now(),\n    val tags: List<String> = emptyList(),\n    val isTranscribed: Boolean = false,\n    val confidence: Float? = null,\n    val linkedEntityType: String? = null,\n    val linkedEntityId: Long? = null\n)"
+      },
+      {
+        "name": "VoiceSettings",
+        "file": "VoiceModels.kt",
+        "definition": "@Entity(tableName = \"VoiceSettings\")\ndata class VoiceSettings(\n    @PrimaryKey val id: Int = 1,\n    val wakeWord: String = \"Hey LifeOS\",\n    val wakeWordEnabled: Boolean = true,\n    val language: String = \"en-US\",\n    val asrModelSize: AsrModelSize = AsrModelSize.BASE,\n    val ttsVoice: String = \"en_US-lessac-medium\",\n    val ttsSpeed: Float = 1.0f,\n    val autoTranscribe: Boolean = true,\n    val voiceFeedbackEnabled: Boolean = true,\n    val noiseSuppression: Boolean = true,\n    val continuousListening: Boolean = false,\n    val privacyMode: Boolean = true\n)",
+        "enums": [
+          "enum class AsrModelSize { TINY, BASE, SMALL, MEDIUM, LARGE }"
+        ]
+      },
+      {
+        "name": "TtsQueueItem",
+        "file": "VoiceModels.kt",
+        "definition": "data class TtsQueueItem(\n    val id: String = UUID.randomUUID().toString(),\n    val text: String,\n    val priority: TtsPriority = TtsPriority.NORMAL,\n    val voice: String? = null,\n    val speed: Float = 1.0f,\n    val onComplete: (() -> Unit)? = null\n)",
+        "enums": [
+          "enum class TtsPriority { LOW, NORMAL, HIGH, URGENT }"
+        ]
+      }
+    ],
+    "daoInterfaces": [
+      {
+        "name": "VoiceCommandDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(command: VoiceCommand): Long",
+          "@Query(\"SELECT * FROM VoiceCommand WHERE timestamp BETWEEN :start AND :end ORDER BY timestamp DESC\") suspend fun getCommandsInRange(start: Long, end: Long): List<VoiceCommand>",
+          "@Query(\"SELECT * FROM VoiceCommand WHERE isExecuted = 0 ORDER BY timestamp ASC\") fun observePendingCommands(): Flow<List<VoiceCommand>>",
+          "@Query(\"UPDATE VoiceCommand SET isExecuted = 1, executionResult = :result WHERE id = :id\") suspend fun markExecuted(id: Long, result: String): Int"
+        ]
+      },
+      {
+        "name": "VoiceNoteDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(note: VoiceNote): Long",
+          "@Query(\"SELECT * FROM VoiceNote WHERE timestamp BETWEEN :start AND :end ORDER BY timestamp DESC\") suspend fun getNotesInRange(start: Long, end: Long): List<VoiceNote>",
+          "@Query(\"SELECT * FROM VoiceNote WHERE isTranscribed = 0 ORDER BY timestamp ASC\") fun observeUntranscribedNotes(): Flow<List<VoiceNote>>",
+          "@Query(\"SELECT * FROM VoiceNote WHERE linkedEntityType = :type AND linkedEntityId = :id\") suspend fun getNotesForEntity(type: String, id: Long): List<VoiceNote>",
+          "@Query(\"UPDATE VoiceNote SET transcription = :text, isTranscribed = 1, confidence = :conf WHERE id = :id\") suspend fun updateTranscription(id: Long, text: String, conf: Float): Int"
+        ]
+      },
+      {
+        "name": "VoiceSettingsDao",
+        "methods": [
+          "@Query(\"SELECT * FROM VoiceSettings WHERE id = 1\") suspend fun getSettings(): VoiceSettings?",
+          "@Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertSettings(settings: VoiceSettings): Long"
+        ]
+      }
+    ],
+    "engineManager": {
+      "name": "VoiceEngine",
+      "type": "Singleton",
+      "responsibilities": [
+        "Initialize Whisper.cpp native library with selected model size",
+        "Initialize Piper TTS with voice models",
+        "Manage wake word detection (Porcupine or custom)",
+        "Audio recording with noise suppression and VAD",
+        "Real-time ASR streaming for voice commands",
+        "Batch transcription for voice notes",
+        "TTS queue management with priority levels",
+        "Voice command intent classification and routing",
+        "Integration with other feature modules via command handlers",
+        "Audio session management and resource cleanup",
+        "Offline-first operation with no cloud dependencies"
+      ],
+      "keyMethods": [
+        "suspend fun initialize(): Result<Unit>",
+        "suspend fun startListening(): Result<Unit>",
+        "suspend fun stopListening(): Result<Unit>",
+        "fun speak(text: String, priority: TtsPriority = TtsPriority.NORMAL): Result<Unit>",
+        "suspend fun transcribeAudio(audioPath: String): Result<String>",
+        "suspend fun transcribeStreaming(audioStream: Flow<ByteArray>): Flow<PartialTranscription>",
+        "fun registerCommandHandler(intent: VoiceIntent, handler: (VoiceCommand) -> Result<Unit>)",
+        "suspend fun processVoiceCommand(audioPath: String): Result<VoiceCommand>",
+        "fun setWakeWord(wakeWord: String): Result<Unit>",
+        "fun updateSettings(settings: VoiceSettings): Result<Unit>",
+        "fun cleanup()"
+      ],
+      "dependencies": ["Application", "VoiceRepository", "CoroutineScope", "FocusTimerEngine", "HealthConnectManager", "SmartScheduler", "HomeAutomationEngine", "RagEngine"]
+    },
+    "viewModel": {
+      "name": "VoiceViewModel",
+      "pattern": "MVI with StateFlow + sealed UiEvent",
+      "state": "sealed interface VoiceState { data class IDLE(val settings: VoiceSettings) : VoiceState; data class LISTENING(val partialText: String? = null) : VoiceState; data class PROCESSING(val stage: ProcessingStage) : VoiceState; data class SPEAKING(val text: String) : VoiceState; data class ERROR(val message: String) : VoiceState }",
+      "events": "sealed interface VoiceUiEvent { data class StartListening(val continuous: Boolean = false) : VoiceUiEvent; data class StopListening() : VoiceUiEvent; data class SpeakText(val text: String, val priority: TtsPriority = TtsPriority.NORMAL) : VoiceUiEvent; data class TranscribeVoiceNote(val audioPath: String) : VoiceUiEvent; data class UpdateSettings(val settings: VoiceSettings) : VoiceUiEvent; data class SetWakeWord(val wakeWord: String) : VoiceUiEvent; data class DismissError() : VoiceUiEvent; data class PlayVoiceNote(val noteId: Long) : VoiceUiEvent; data class DeleteVoiceNote(val noteId: Long) : VoiceUiEvent }",
+      "keyMethods": [
+        "fun onEvent(event: VoiceUiEvent)",
+        "val voiceState: StateFlow<VoiceState>",
+        "val voiceNotes: StateFlow<List<VoiceNote>>",
+        "val recentCommands: StateFlow<List<VoiceCommand>>",
+        "val ttsQueue: StateFlow<List<TtsQueueItem>>"
+      ]
+    },
+    "composeScreen": {
+      "name": "VoiceScreen",
+      "components": [
+        "VoiceOrbVisualizer - animated orb showing listening/processing/speaking states",
+        "VoiceCommandHistory - list of recent commands with execution status",
+        "VoiceNotesList - recordings with transcription, playback, tagging",
+        "VoiceSettingsPanel - wake word, model size, TTS voice, speed, privacy",
+        "QuickVoiceActions - grid of common voice commands",
+        "LiveTranscriptionView - real-time transcription during recording",
+        "TtsQueueOverlay - shows queued TTS items with priority"
+      ],
+      "layout": "Scaffold with bottom navigation, main content area with VoiceOrbVisualizer as centerpiece, collapsible panels for history/notes/settings"
+    },
+    "navigationRoute": "voice",
+    "requiredPermissions": [
+      "android.permission.RECORD_AUDIO",
+      "android.permission.FOREGROUND_SERVICE_MICROPHONE",
+      "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+    ],
+    "mlIntegrationPoints": [
+      "Whisper.cpp for on-device ASR (quantized models: tiny/base/small/medium)",
+      "Piper TTS for on-device speech synthesis (multiple voices)",
+      "Custom intent classifier for voice command routing",
+      "Voice activity detection (VAD) for efficient recording",
+      "Noise suppression using RNNoise or similar",
+      "Wake word detection (Porcupine or TensorFlow Lite custom)"
+    ],
+    "wearOsConsiderations": [
+      "Minimal VoiceEngine on Wear with tiny Whisper model",
+      "Voice commands for quick actions (start focus, log health, check schedule)",
+      "Haptic feedback for wake word detection and command confirmation",
+      "TTS via phone companion for better quality",
+      "Quick voice note recording with auto-sync to phone",
+      "Complication showing listening state"
+    ]
+  },
+  "feature-habits": {
+    "moduleName": "feature-habits",
+    "purpose": "Comprehensive habit tracking with streaks, habit stacking, implementation intentions, and ML-based personalized suggestions",
+    "domainModels": [
+      {
+        "name": "Habit",
+        "file": "HabitModels.kt",
+        "definition": "@Entity(tableName = \"Habit\")\ndata class Habit(\n    @PrimaryKey(autoGenerate = true) val id: Long = 0,\n    val name: String,\n    val description: String?,\n    val category: HabitCategory,\n    val frequency: HabitFrequency,\n    val targetValue: Float = 1f,\n    val unit: String = \"times\",\n    val reminderTime: LocalTime? = null,\n    val reminderDays: List<DayOfWeek> = emptyList(),\n    val startDate: LocalDate = LocalDate.now(),\n    val endDate: LocalDate? = null,\n    val color: Int = 0xFF3F51B5,\n    val icon: String = \"check_circle\",\n    val isActive: Boolean = true,\n    val isArchived: Boolean = false,\n    val stackId: Long? = null,\n    val stackOrder: Int = 0,\n    val implementationIntention: String? = null,\n    val cue: String? = null,\n    val reward: String? = null,\n    val difficulty: HabitDifficulty = HabitDifficulty.MEDIUM,\n    val createdAt: Instant = Instant.now(),\n    val updatedAt: Instant = Instant.now()\n)",
+        "enums": [
+          "enum class HabitCategory { HEALTH, FITNESS, PRODUCTIVITY, LEARNING, MINDFULNESS, SOCIAL, FINANCE, CREATIVE, HOME, OTHER }",
+          "enum class HabitFrequency { DAILY, WEEKLY, MONTHLY, CUSTOM_DAYS, INTERVAL }",
+          "enum class HabitDifficulty { TRIVIAL, EASY, MEDIUM, HARD, VERY_HARD }"
+        ]
+      },
+      {
+        "name": "HabitEntry",
+        "file": "HabitModels.kt",
+        "definition": "@Entity(tableName = \"HabitEntry\")\ndata class HabitEntry(\n    @PrimaryKey(autoGenerate = true) val id: Long = 0,\n    val habitId: Long,\n    val date: LocalDate,\n    val value: Float = 1f,\n    val completedAt: Instant? = null,\n    val notes: String? = null,\n    val mood: Int? = null,\n    val energy: Int? = null,\n    val location: String? = null,\n    val synced: Boolean = false\n)"
+      },
+      {
+        "name": "HabitStack",
+        "file": "HabitModels.kt",
+        "definition": "@Entity(tableName = \"HabitStack\")\ndata class HabitStack(\n    @PrimaryKey(autoGenerate = true) val id: Long = 0,\n    val name: String,\n    val description: String?,\n    val triggerHabitId: Long,\n    val habitIds: List<Long> = emptyList(),\n    val isActive: Boolean = true,\n    val createdAt: Instant = Instant.now()\n)"
+      },
+      {
+        "name": "HabitStreak",
+        "file": "HabitModels.kt",
+        "definition": "@Entity(tableName = \"HabitStreak\")\ndata class HabitStreak(\n    @PrimaryKey val habitId: Long,\n    val currentStreak: Int = 0,\n    val longestStreak: Int = 0,\n    val lastCompletionDate: LocalDate? = null,\n    val totalCompletions: Int = 0,\n    val totalMissed: Int = 0,\n    val currentWeekCompletions: Int = 0,\n    val currentMonthCompletions: Int = 0,\n    val lastUpdated: Instant = Instant.now()\n)"
+      },
+      {
+        "name": "HabitSuggestion",
+        "file": "HabitModels.kt",
+        "definition": "data class HabitSuggestion(\n    val habit: Habit,\n    val reason: SuggestionReason,\n    val confidence: Float,\n    val estimatedImpact: Float,\n    val suggestedTime: LocalTime?,\n    val basedOnHabits: List<Long> = emptyList()\n)",
+        "enums": [
+          "enum class SuggestionReason { COMPLEMENTS_EXISTING, FILLS_GAP, POPULAR_SIMILAR_USERS, HEALTH_CORRELATION, ENERGY_MATCH, CONTEXTUAL_TRIGGER, STREAK_RECOVERY }"
+        ]
+      }
+    ],
+    "daoInterfaces": [
+      {
+        "name": "HabitDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(habit: Habit): Long",
+          "@Query(\"SELECT * FROM Habit WHERE isActive = 1 AND isArchived = 0 ORDER BY category, name\") fun observeActiveHabits(): Flow<List<Habit>>",
+          "@Query(\"SELECT * FROM Habit WHERE id = :id\") suspend fun getById(id: Long): Habit?",
+          "@Query(\"UPDATE Habit SET isActive = :active, updatedAt = :updated WHERE id = :id\") suspend fun setActive(id: Long, active: Boolean, updated: Long): Int",
+          "@Query(\"SELECT * FROM Habit WHERE stackId = :stackId ORDER BY stackOrder\") suspend fun getStackHabits(stackId: Long): List<Habit>"
+        ]
+      },
+      {
+        "name": "HabitEntryDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(entry: HabitEntry): Long",
+          "@Query(\"SELECT * FROM HabitEntry WHERE habitId = :habitId AND date = :date\") suspend fun getEntry(habitId: Long, date: LocalDate): HabitEntry?",
+          "@Query(\"SELECT * FROM HabitEntry WHERE habitId = :habitId AND date BETWEEN :start AND :end ORDER BY date DESC\") suspend fun getEntriesInRange(habitId: Long, start: LocalDate, end: LocalDate): List<HabitEntry>",
+          "@Query(\"SELECT * FROM HabitEntry WHERE date = :date ORDER BY habitId\") fun observeEntriesForDate(date: LocalDate): Flow<List<HabitEntry>>",
+          "@Query(\"SELECT COUNT(*) FROM HabitEntry WHERE habitId = :habitId AND date BETWEEN :start AND :end\") suspend fun getCompletionCount(habitId: Long, start: LocalDate, end: LocalDate): Int"
+        ]
+      },
+      {
+        "name": "HabitStackDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(stack: HabitStack): Long",
+          "@Query(\"SELECT * FROM HabitStack WHERE isActive = 1\") fun observeActiveStacks(): Flow<List<HabitStack>>",
+          "@Query(\"SELECT * FROM HabitStack WHERE id = :id\") suspend fun getById(id: Long): HabitStack?"
+        ]
+      },
+      {
+        "name": "HabitStreakDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsert(streak: HabitStreak): Unit",
+          "@Query(\"SELECT * FROM HabitStreak WHERE habitId = :habitId\") suspend fun getByHabitId(habitId: Long): HabitStreak?",
+          "@Query(\"SELECT * FROM HabitStreak ORDER BY currentStreak DESC LIMIT :limit\") suspend fun getTopStreaks(limit: Int): List<HabitStreak>"
+        ]
+      }
+    ],
+    "engineManager": {
+      "name": "HabitEngine",
+      "type": "Singleton",
+      "responsibilities": [
+        "Habit CRUD and lifecycle management",
+        "Streak calculation and maintenance (daily, weekly, monthly)",
+        "Habit stack execution and chaining",
+        "Implementation intention parsing and cue detection",
+        "Reminder scheduling with WorkManager",
+        "Completion validation and entry creation",
+        "ML-based habit suggestion generation",
+        "Habit difficulty adjustment based on completion patterns",
+        "Streak recovery suggestions",
+        "Habit correlation analysis (which habits support each other)",
+        "Export/import habit data",
+        "Integration with Focus, Health, Calendar for auto-completion"
+      ],
+      "keyMethods": [
+        "suspend fun createHabit(habit: Habit): Result<Habit>",
+        "suspend fun completeHabit(habitId: Long, value: Float = 1f, notes: String? = null): Result<HabitEntry>",
+        "suspend fun uncompleteHabit(habitId: Long, date: LocalDate): Result<Unit>",
+        "suspend fun getTodayHabits(): Result<List<HabitWithStatus>>",
+        "suspend fun getHabitStats(habitId: Long, days: Int = 30): Result<HabitStats>",
+        "suspend fun generateSuggestions(limit: Int = 5): Result<List<HabitSuggestion>>",
+        "suspend fun createStack(stack: HabitStack): Result<HabitStack>",
+        "suspend fun executeStack(stackId: Long): Result<Unit>",
+        "suspend fun updateStreaks(): Result<Unit>",
+        "fun observeTodayProgress(): Flow<HabitProgress>",
+        "suspend fun getStreakLeaderboard(limit: Int = 10): Result<List<HabitStreak>>"
+      ],
+      "dependencies": ["Application", "HabitRepository", "CoroutineScope", "WorkManager", "ContextEngine", "HealthRepository", "CalendarRepository"]
+    },
+    "viewModel": {
+      "name": "HabitViewModel",
+      "pattern": "MVI with StateFlow + sealed UiEvent",
+      "state": "sealed interface HabitState { data class LOADING() : HabitState; data class LOADED(val todayHabits: List<HabitWithStatus>, val progress: HabitProgress, val suggestions: List<HabitSuggestion>) : HabitState; data class HABIT_DETAIL(val habit: Habit, val stats: HabitStats, val entries: List<HabitEntry>) : HabitState; data class STACK_VIEW(val stack: HabitStack, val habits: List<Habit>) : HabitState; data class ERROR(val message: String) : HabitState }",
+      "events": "sealed interface HabitUiEvent { data class LoadTodayHabits() : HabitUiEvent; data class ToggleHabit(val habitId: Long, val completed: Boolean) : HabitUiEvent; data class CreateHabit(val habit: Habit) : HabitUiEvent; data class UpdateHabit(val habit: Habit) : HabitUiEvent; data class DeleteHabit(val habitId: Long) : HabitUiEvent; data class CreateStack(val stack: HabitStack) : HabitUiEvent; data class ExecuteStack(val stackId: Long) : HabitUiEvent; data class ViewHabitDetail(val habitId: Long) : HabitUiEvent; data class ViewStack(val stackId: Long) : HabitUiEvent; data class GenerateSuggestions() : HabitUiEvent; data class AcceptSuggestion(val suggestion: HabitSuggestion) : HabitUiEvent; data class DismissSuggestion(val suggestionId: String) : HabitUiEvent; data class SetReminder(val habitId: Long, val time: LocalTime, val days: List<DayOfWeek>) : HabitUiEvent; data class NavigateBack() : HabitUiEvent }",
+      "keyMethods": [
+        "fun onEvent(event: HabitUiEvent)",
+        "val habitState: StateFlow<HabitState>",
+        "val allHabits: StateFlow<List<Habit>>",
+        "val activeStacks: StateFlow<List<HabitStack>>"
+      ]
+    },
+    "composeScreen": {
+      "name": "HabitScreen",
+      "components": [
+        "TodayHabitsList - cards with progress rings, quick complete, streak badges",
+        "HabitDetailScreen - calendar heatmap, streak chart, stats, notes",
+        "HabitCreator - guided wizard with templates, categories, stacking",
+        "HabitStackView - visual chain with drag-reorder, trigger highlight",
+        "StreakCalendar - GitHub-style contribution heatmap",
+        "StreakLeaderboard - top streaks with animations",
+        "SuggestionsCarousel - ML-powered cards with accept/dismiss",
+        "HabitAnalytics - completion trends, correlations, best times",
+        "ImplementationIntentionBuilder - \"When X, I will Y\" form"
+      ],
+      "layout": "Scaffold with FAB for new habit, top app bar with filter tabs (Today/All/Stacks/Stats), main content with TodayHabitsList as default"
+    },
+    "navigationRoute": "habits",
+    "requiredPermissions": [
+      "android.permission.POST_NOTIFICATIONS",
+      "android.permission.SCHEDULE_EXACT_ALARM",
+      "android.permission.USE_EXACT_ALARM"
+    ],
+    "mlIntegrationPoints": [
+      "Habit suggestion model: collaborative filtering + content-based",
+      "Optimal time prediction: contextual bandit based on completion history",
+      "Difficulty adaptation: Bayesian updating of success probability",
+      "Habit correlation mining: association rules on completion patterns",
+      "Streak recovery prediction: survival analysis on missed days",
+      "Personalized templates: clustering users by habit profiles"
+    ],
+    "wearOsConsiderations": [
+      "Quick-complete complications for top 3 habits",
+      "Haptic notification at reminder time with one-tap complete",
+      "Stack execution with haptic step progression",
+      "Voice \"Mark [habit] done\" via phone companion",
+      "Streak complication showing current streak count",
+      "Offline entry sync when phone reconnects"
+    ]
+  },
+  "feature-nutrition": {
+    "moduleName": "feature-nutrition",
+    "purpose": "Complete nutrition tracking with barcode scanning, food database, meal planning, macro/micronutrient analysis, and dietary insights",
+    "domainModels": [
+      {
+        "name": "FoodItem",
+        "file": "NutritionModels.kt",
+        "definition": "@Entity(tableName = \"FoodItem\")\ndata class FoodItem(\n    @PrimaryKey(autoGenerate = true) val id: Long = 0,\n    val name: String,\n    val brand: String?,\n    val barcode: String?,\n    val servingSize: Float = 100f,\n    val servingUnit: String = \"g\",\n    val caloriesPerServing: Float,\n    val protein: Float,\n    val carbs: Float,\n    val fat: Float,\n    val fiber: Float?,\n    val sugar: Float?,\n    val sodium: Float?,\n    val cholesterol: Float?,\n    val saturatedFat: Float?,\n    val transFat: Float?,\n    val potassium: Float?,\n    val vitaminA: Float?,\n    val vitaminC: Float?,\n    val calcium: Float?,\n    val iron: Float?,\n    val category: FoodCategory,\n    val isVerified: Boolean = false,\n    val source: String = \"user\",\n    val imageUrl: String?,\n    val createdAt: Instant = Instant.now()\n)",
+        "enums": [
+          "enum class FoodCategory { PROTEIN, VEGETABLES, FRUITS, GRAINS, DAIRY, FATS, SNACKS, BEVERAGES, CONDIMENTS, SUPPLEMENTS, MEALS, FAST_FOOD, OTHER }"
+        ]
+      },
+      {
+        "name": "MealEntry",
+        "file": "NutritionModels.kt",
+        "definition": "@Entity(tableName = \"MealEntry\")\ndata class MealEntry(\n    @PrimaryKey(autoGenerate = true) val id: Long = 0,\n    val date: LocalDate,\n    val mealType: MealType,\n    val foodItemId: Long,\n    val servings: Float = 1f,\n    val timestamp: Instant = Instant.now(),\n    val notes: String?,\n    val location: String?,\n    val photoPath: String?\n)",
+        "enums": [
+          "enum class MealType { BREAKFAST, LUNCH, DINNER, SNACK, PRE_WORKOUT, POST_WORKOUT, OTHER }"
+        ]
+      },
+      {
+        "name": "DailyNutritionSummary",
+        "file": "NutritionModels.kt",
+        "definition": "@Entity(tableName = \"DailyNutritionSummary\")\ndata class DailyNutritionSummary(\n    @PrimaryKey val date: LocalDate,\n    val totalCalories: Float = 0f,\n    val totalProtein: Float = 0f,\n    val totalCarbs: Float = 0f,\n    val totalFat: Float = 0f,\n    val totalFiber: Float = 0f,\n    val totalSugar: Float = 0f,\n    val totalSodium: Float = 0f,\n    val waterIntakeMl: Float = 0f,\n    val caffeineMg: Float = 0f,\n    val mealCount: Int = 0,\n    val lastUpdated: Instant = Instant.now()\n)"
+      },
+      {
+        "name": "NutritionGoals",
+        "file": "NutritionModels.kt",
+        "definition": "@Entity(tableName = \"NutritionGoals\")\ndata class NutritionGoals(\n    @PrimaryKey val id: Int = 1,\n    val dailyCalories: Int = 2000,\n    val proteinPercent: Float = 0.30f,\n    val carbsPercent: Float = 0.40f,\n    val fatPercent: Float = 0.30f,\n    val fiberGoal: Int = 25,\n    val sugarLimit: Int = 50,\n    val sodiumLimit: Int = 2300,\n    val waterGoalMl: Int = 2500,\n    val caffeineLimitMg: Int = 400,\n    val dietType: DietType = DietType.BALANCED,\n    val updatedAt: Instant = Instant.now()\n)",
+        "enums": [
+          "enum class DietType { BALANCED, HIGH_PROTEIN, LOW_CARB, KETO, MEDITERRANEAN, VEGAN, VEGETARIAN, PALEO, CUSTOM }"
+        ]
+      },
+      {
+        "name": "MealPlan",
+        "file": "NutritionModels.kt",
+        "definition": "@Entity(tableName = \"MealPlan\")\ndata class MealPlan(\n    @PrimaryKey(autoGenerate = true) val id: Long = 0,\n    val name: String,\n    val startDate: LocalDate,\n    val endDate: LocalDate,\n    val meals: Map<LocalDate, Map<MealType, List<PlannedMeal>>> = emptyMap(),\n    val isActive: Boolean = true,\n    val createdAt: Instant = Instant.now()\n)",
+        "related": [
+          "data class PlannedMeal(val foodItemId: Long, val servings: Float, val mealType: MealType, val notes: String?)"
+        ]
+      },
+      {
+        "name": "Recipe",
+        "file": "NutritionModels.kt",
+        "definition": "@Entity(tableName = \"Recipe\")\ndata class Recipe(\n    @PrimaryKey(autoGenerate = true) val id: Long = 0,\n    val name: String,\n    val description: String?,\n    val ingredients: List<RecipeIngredient> = emptyList(),\n    val instructions: List<String> = emptyList(),\n    val prepTimeMinutes: Int,\n    val cookTimeMinutes: Int,\n    val servings: Int,\n    val caloriesPerServing: Float,\n    val proteinPerServing: Float,\n    val carbsPerServing: Float,\n    val fatPerServing: Float,\n    val tags: List<String> = emptyList(),\n    val imageUrl: String?,\n    val isFavorite: Boolean = false,\n    val createdAt: Instant = Instant.now()\n)",
+        "related": [
+          "data class RecipeIngredient(val foodItemId: Long, val amount: Float, val unit: String, val notes: String?)"
+        ]
+      }
+    ],
+    "daoInterfaces": [
+      {
+        "name": "FoodItemDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(item: FoodItem): Long",
+          "@Query(\"SELECT * FROM FoodItem WHERE barcode = :barcode\") suspend fun getByBarcode(barcode: String): FoodItem?",
+          "@Query(\"SELECT * FROM FoodItem WHERE name LIKE :query ORDER BY isVerified DESC, name LIMIT :limit\") suspend fun searchFoods(query: String, limit: Int): List<FoodItem>",
+          "@Query(\"SELECT * FROM FoodItem WHERE category = :category ORDER BY name\") suspend fun getByCategory(category: FoodCategory): List<FoodItem>",
+          "@Query(\"SELECT * FROM FoodItem WHERE id IN (:ids)\") suspend fun getByIds(ids: List<Long>): List<FoodItem>"
+        ]
+      },
+      {
+        "name": "MealEntryDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(entry: MealEntry): Long",
+          "@Query(\"SELECT * FROM MealEntry WHERE date = :date ORDER BY mealType, timestamp\") fun observeMealsForDate(date: LocalDate): Flow<List<MealEntry>>",
+          "@Query(\"SELECT * FROM MealEntry WHERE date BETWEEN :start AND :end ORDER BY date, mealType\") suspend fun getMealsInRange(start: LocalDate, end: LocalDate): List<MealEntry>",
+          "@Query(\"DELETE FROM MealEntry WHERE id = :id\") suspend fun delete(id: Long): Int"
+        ]
+      },
+      {
+        "name": "DailyNutritionSummaryDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsert(summary: DailyNutritionSummary): Unit",
+          "@Query(\"SELECT * FROM DailyNutritionSummary WHERE date = :date\") suspend fun getByDate(date: LocalDate): DailyNutritionSummary?",
+          "@Query(\"SELECT * FROM DailyNutritionSummary WHERE date BETWEEN :start AND :end ORDER BY date\") suspend fun getRange(start: LocalDate, end: LocalDate): List<DailyNutritionSummary>"
+        ]
+      },
+      {
+        "name": "NutritionGoalsDao",
+        "methods": [
+          "@Query(\"SELECT * FROM NutritionGoals WHERE id = 1\") suspend fun getGoals(): NutritionGoals?",
+          "@Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertGoals(goals: NutritionGoals): Long"
+        ]
+      },
+      {
+        "name": "RecipeDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(recipe: Recipe): Long",
+          "@Query(\"SELECT * FROM Recipe WHERE isFavorite = 1 ORDER BY name\") fun observeFavorites(): Flow<List<Recipe>>",
+          "@Query(\"SELECT * FROM Recipe WHERE name LIKE :query ORDER BY name LIMIT :limit\") suspend fun searchRecipes(query: String, limit: Int): List<Recipe>"
+        ]
+      }
+    ],
+    "engineManager": {
+      "name": "NutritionEngine",
+      "type": "Singleton",
+      "responsibilities": [
+        "Food database management (local + optional cloud sync)",
+        "Barcode scanning via ML Kit / CameraX",
+        "Meal entry and nutrition calculation",
+        "Daily summary aggregation and caching",
+        "Goal tracking with macro distribution",
+        "Meal plan generation and optimization",
+        "Recipe management and nutrition calculation",
+        "Water and caffeine tracking",
+        "Food photo recognition (on-device ML)",
+        "Shopping list generation from meal plans",
+        "Nutrition insights and trend analysis",
+        "Integration with Health (weight, activity) for calorie adjustment",
+        "Fasting window tracking"
+      ],
+      "keyMethods": [
+        "suspend fun logMeal(entry: MealEntry): Result<MealEntry>",
+        "suspend fun deleteMeal(entryId: Long): Result<Unit>",
+        "suspend fun getDailySummary(date: LocalDate): Result<DailyNutritionSummary>",
+        "suspend fun getNutritionTrends(days: Int = 30): Result<NutritionTrends>",
+        "suspend fun scanBarcode(image: ImageProxy): Result<FoodItem?>",
+        "suspend fun recognizeFood(image: ImageProxy): Result<List<FoodRecognitionResult>>",
+        "suspend fun createMealPlan(plan: MealPlan): Result<MealPlan>",
+        "suspend fun generateShoppingList(planId: Long, startDate: LocalDate, endDate: LocalDate): Result<ShoppingList>",
+        "suspend fun updateGoals(goals: NutritionGoals): Result<Unit>",
+        "suspend fun addWater(amountMl: Int): Result<Unit>",
+        "suspend fun addCaffeine(amountMg: Int): Result<Unit>",
+        "fun observeDailySummary(date: LocalDate): Flow<DailyNutritionSummary?>",
+        "fun observeMealsForDate(date: LocalDate): Flow<List<MealEntry>>"
+      ],
+      "dependencies": ["Application", "NutritionRepository", "CoroutineScope", "HealthRepository", "MLKitBarcodeScanner", "MLKitImageLabeling"]
+    },
+    "viewModel": {
+      "name": "NutritionViewModel",
+      "pattern": "MVI with StateFlow + sealed UiEvent",
+      "state": "sealed interface NutritionState { data class LOADING() : NutritionState; data class DAILY_VIEW(val date: LocalDate, val summary: DailyNutritionSummary, val meals: Map<MealType, List<MealEntry>>, val goals: NutritionGoals, val waterIntake: Int, val caffeineIntake: Int) : NutritionState; data class MEAL_LOGGING(val mealType: MealType, val searchQuery: String, val recentFoods: List<FoodItem>) : NutritionState; data class FOOD_SEARCH(val query: String, val results: List<FoodItem>, val selectedFood: FoodItem?) : NutritionState; data class BARCODE_SCANNING() : NutritionState; data class MEAL_PLAN_VIEW(val plan: MealPlan, val currentDay: LocalDate) : NutritionState; data class RECIPE_VIEW(val recipe: Recipe) : NutritionState; data class INSIGHTS(val trends: NutritionTrends, val correlations: List<NutritionCorrelation>) : NutritionState; data class ERROR(val message: String) : NutritionState }",
+      "events": "sealed interface NutritionUiEvent { data class LogMeal(val mealType: MealType, val foodItemId: Long, val servings: Float) : NutritionUiEvent; data class DeleteMeal(val entryId: Long) : NutritionUiEvent; data class SearchFoods(val query: String) : NutritionUiEvent; data class ScanBarcode() : NutritionUiEvent; data class RecognizeFood(val image: ImageProxy) : NutritionUiEvent; data class CreateFoodItem(val item: FoodItem) : NutritionUiEvent; data class UpdateGoals(val goals: NutritionGoals) : NutritionUiEvent; data class AddWater(val amountMl: Int) : NutritionUiEvent; data class AddCaffeine(val amountMg: Int) : NutritionUiEvent; data class ViewMealPlan(val planId: Long) : NutritionUiEvent; data class CreateMealPlan(val plan: MealPlan) : NutritionUiEvent; data class GenerateShoppingList(val planId: Long) : NutritionUiEvent; data class ViewRecipe(val recipeId: Long) : NutritionUiEvent; data class CreateRecipe(val recipe: Recipe) : NutritionUiEvent; data class NavigateToDate(val date: LocalDate) : NutritionUiEvent; data class NavigateBack() : NutritionUiEvent }",
+      "keyMethods": [
+        "fun onEvent(event: NutritionUiEvent)",
+        "val nutritionState: StateFlow<NutritionState>",
+        "val weeklySummary: StateFlow<List<DailyNutritionSummary>>"
+      ]
+    },
+    "composeScreen": {
+      "name": "NutritionScreen",
+      "components": [
+        "DailyDashboard - macro rings, calorie budget, water/caffeine trackers",
+        "MealLogger - tabbed by meal type, quick-add recent foods",
+        "FoodSearch - autocomplete, barcode scanner button, category filters",
+        "BarcodeScannerView - CameraX preview with ML Kit overlay",
+        "FoodDetail - nutrition facts label, serving adjuster, add to meal",
+        "MealPlanCalendar - week view with drag-drop meals",
+        "RecipeManager - list, detail, create from ingredients",
+        "NutritionTrends - charts for macros, micros, weight correlation",
+        "ShoppingList - categorized, checkable, shareable",
+        "GoalsEditor - macro sliders, diet type presets, custom targets"
+      ],
+      "layout": "Bottom nav with tabs: Today / Log / Plan / Recipes / Insights. Today shows DailyDashboard with MealLogger expandable sections"
+    },
+    "navigationRoute": "nutrition",
+    "requiredPermissions": [
+      "android.permission.CAMERA",
+      "android.permission.POST_NOTIFICATIONS"
+    ],
+    "mlIntegrationPoints": [
+      "ML Kit Barcode Scanning for packaged foods",
+      "ML Kit Image Labeling / Custom model for food photo recognition",
+      "On-device meal plan optimizer (genetic algorithm / constraint satisfaction)",
+      "Nutrition trend forecasting (time series)",
+      "Personalized food recommendations (collaborative filtering)",
+      "Portion size estimation from photos (depth + reference object)"
+    ],
+    "wearOsConsiderations": [
+      "Quick water/caffeine logging via complications",
+      "Meal reminder notifications with one-tap logging",
+      "Macro progress rings as complications",
+      "Voice meal logging via phone companion",
+      "Barcode scan initiated on phone from watch",
+      "Fasting timer with haptic alerts"
+    ]
+  },
+  "feature-meditation": {
+    "moduleName": "feature-meditation",
+    "purpose": "Guided meditation sessions, breathing exercises, ambient sounds, progress tracking, and HRV correlation for mindfulness practice",
+    "domainModels": [
+      {
+        "name": "MeditationSession",
+        "file": "MeditationModels.kt",
+        "definition": "@Entity(tableName = \"MeditationSession\")\ndata class MeditationSession(\n    @PrimaryKey(autoGenerate = true) val id: Long = 0,\n    val programId: Long?,\n    val sessionType: SessionType,\n    val title: String,\n    val description: String?,\n    val durationSeconds: Int,\n    val audioPath: String?,\n    val instructor: String?,\n    val backgroundTrack: String?,\n    val difficulty: Difficulty,\n    val focus: MeditationFocus,\n    val tags: List<String> = emptyList(),\n    val isDownloaded: Boolean = false,\n    val isPremium: Boolean = false,\n    val createdAt: Instant = Instant.now()\n)",
+        "enums": [
+          "enum class SessionType { GUIDED, UNGUIDED_TIMER, BREATHING, BODY_SCAN, LOVING_KINDNESS, WALKING, SLEEP, FOCUS, EMERGENCY }",
+          "enum class Difficulty { BEGINNER, INTERMEDIATE, ADVANCED }",
+          "enum class MeditationFocus { STRESS_RELIEF, SLEEP, FOCUS, ANXIETY, GRATITUDE, COMPASSION, ENERGY, HEALING, CREATIVITY, GENERAL }"
+        ]
+      },
+      {
+        "name": "MeditationProgram",
+        "file": "MeditationModels.kt",
+        "definition": "@Entity(tableName = \"MeditationProgram\")\ndata class MeditationProgram(\n    @PrimaryKey(autoGenerate = true) val id: Long = 0,\n    val name: String,\n    val description: String,\n    val sessionIds: List<Long> = emptyList(),\n    val totalDurationMinutes: Int,\n    val difficulty: Difficulty,\n    val focus: MeditationFocus,\n    val instructor: String,\n    val isPremium: Boolean = false,\n    val imageUrl: String?,\n    val createdAt: Instant = Instant.now()\n)"
+      },
+      {
+        "name": "MeditationEntry",
+        "file": "MeditationModels.kt",
+        "definition": "@Entity(tableName = \"MeditationEntry\")\ndata class MeditationEntry(\n    @PrimaryKey(autoGenerate = true) val id: Long = 0,\n    val sessionId: Long,\n    val date: LocalDate,\n    val startTime: Instant,\n    val endTime: Instant,\n    val actualDurationSeconds: Int,\n    val completed: Boolean = true,\n    val moodBefore: Int?,\n    val moodAfter: Int?,\n    val stressBefore: Int?,\n    val stressAfter: Int?,\n    val notes: String?,\n    val hrvBefore: Float?,\n    val hrvAfter: Float?,\n    val heartRateAvg: Int?\n)"
+      },
+      {
+        "name": "BreathingPattern",
+        "file": "MeditationModels.kt",
+        "definition": "data class BreathingPattern(\n    val name: String,\n    val inhaleSeconds: Int,\n    val holdInSeconds: Int,\n    val exhaleSeconds: Int,\n    val holdOutSeconds: Int,\n    val cycles: Int,\n    val description: String\n)",
+        "presets": [
+          "Box Breathing: 4-4-4-4",
+          "4-7-8 Breathing: 4-7-8-0",
+          "Coherent Breathing: 5-0-5-0",
+          "Alternate Nostril: 4-4-4-4",
+          "Wim Hof: 30-0-15-0 (30 power breaths, 15s hold)",
+          "Pranayama: 4-16-8-4"
+        ]
+      },
+      {
+        "name": "AmbientSound",
+        "file": "MeditationModels.kt",
+        "definition": "@Entity(tableName = \"AmbientSound\")\ndata class AmbientSound(\n    @PrimaryKey(autoGenerate = true) val id: Long = 0,\n    val name: String,\n    val category: SoundCategory,\n    val audioPath: String,\n    val durationSeconds: Int,\n    val isLoopable: Boolean = true,\n    val volume: Float = 0.5f,\n    val isPremium: Boolean = false\n)",
+        "enums": [
+          "enum class SoundCategory { NATURE, WHITE_NOISE, BINAURAL, INSTRUMENTAL, CHANTS, ASMR, CUSTOM }"
+        ]
+      },
+      {
+        "name": "MeditationStats",
+        "file": "MeditationModels.kt",
+        "definition": "data class MeditationStats(\n    val totalSessions: Int,\n    val totalMinutes: Int,\n    val currentStreak: Int,\n    val longestStreak: Int,\n    val averageSessionLength: Float,\n    val favoriteType: SessionType?,\n    val favoriteFocus: MeditationFocus?,\n    val weeklyGoalMinutes: Int,\n    val thisWeekMinutes: Int,\n    val hrvCorrelation: Float?,\n    val moodImprovementAvg: Float?\n)"
+      }
+    ],
+    "daoInterfaces": [
+      {
+        "name": "MeditationSessionDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(session: MeditationSession): Long",
+          "@Query(\"SELECT * FROM MeditationSession WHERE sessionType = :type ORDER BY difficulty, title\") suspend fun getByType(type: SessionType): List<MeditationSession>",
+          "@Query(\"SELECT * FROM MeditationSession WHERE focus = :focus ORDER BY difficulty, title\") suspend fun getByFocus(focus: MeditationFocus): List<MeditationSession>",
+          "@Query(\"SELECT * FROM MeditationSession WHERE programId = :programId ORDER BY id\") suspend fun getProgramSessions(programId: Long): List<MeditationSession>",
+          "@Query(\"SELECT * FROM MeditationSession WHERE isDownloaded = 1\") fun observeDownloaded(): Flow<List<MeditationSession>>"
+        ]
+      },
+      {
+        "name": "MeditationProgramDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(program: MeditationProgram): Long",
+          "@Query(\"SELECT * FROM MeditationProgram WHERE difficulty = :difficulty ORDER BY totalDurationMinutes\") suspend fun getByDifficulty(difficulty: Difficulty): List<MeditationProgram>",
+          "@Query(\"SELECT * FROM MeditationProgram WHERE focus = :focus\") suspend fun getByFocus(focus: MeditationFocus): List<MeditationProgram>"
+        ]
+      },
+      {
+        "name": "MeditationEntryDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(entry: MeditationEntry): Long",
+          "@Query(\"SELECT * FROM MeditationEntry WHERE date = :date ORDER BY startTime DESC\") suspend fun getEntriesForDate(date: LocalDate): List<MeditationEntry>",
+          "@Query(\"SELECT * FROM MeditationEntry WHERE date BETWEEN :start AND :end ORDER BY date DESC\") suspend fun getEntriesInRange(start: LocalDate, end: LocalDate): List<MeditationEntry>",
+          "@Query(\"SELECT COUNT(*), SUM(actualDurationSeconds) FROM MeditationEntry WHERE date BETWEEN :start AND :end\") suspend fun getAggregateStats(start: LocalDate, end: LocalDate): Pair<Int, Long>?"
+        ]
+      },
+      {
+        "name": "AmbientSoundDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(sound: AmbientSound): Long",
+          "@Query(\"SELECT * FROM AmbientSound WHERE category = :category\") suspend fun getByCategory(category: SoundCategory): List<AmbientSound>",
+          "@Query(\"SELECT * FROM AmbientSound WHERE id = :id\") suspend fun getById(id: Long): AmbientSound?"
+        ]
+      }
+    ],
+    "engineManager": {
+      "name": "MeditationEngine",
+      "type": "Singleton",
+      "responsibilities": [
+        "Audio playback management (guided sessions, ambient sounds)",
+        "Breathing exercise engine with visual/haptic cues",
+        "Session timer with background audio mixing",
+        "Download/offline management for sessions",
+        "Progress tracking and streak calculation",
+        "HRV correlation analysis with Health data",
+        "Mood/stress pre-post tracking",
+        "Program progression and unlocking",
+        "Reminder scheduling for daily practice",
+        "Sleep session auto-detection and linking",
+        "Emergency SOS meditation (short grounding)",
+        "Integration with Focus for pre/post focus meditation"
+      ],
+      "keyMethods": [
+        "suspend fun startSession(session: MeditationSession): Result<Unit>",
+        "suspend fun pauseSession(): Result<Unit>",
+        "suspend fun resumeSession(): Result<Unit>",
+        "suspend fun stopSession(completed: Boolean): Result<MeditationEntry>",
+        "suspend fun startBreathing(pattern: BreathingPattern): Result<Unit>",
+        "suspend fun playAmbientSound(sound: AmbientSound, volume: Float): Result<Unit>",
+        "suspend fun stopAmbientSound(): Result<Unit>",
+        "suspend fun downloadSession(sessionId: Long): Result<Unit>",
+        "suspend fun getStats(): Result<MeditationStats>",
+        "suspend fun getHRVCorrelation(days: Int = 30): Result<Float?>",
+        "fun observeCurrentSession(): Flow<MeditationPlaybackState>",
+        "fun observeBreathingPhase(): Flow<BreathingPhase>",
+        "suspend fun completeProgram(programId: Long): Result<Unit>"
+      ],
+      "dependencies": ["Application", "MeditationRepository", "CoroutineScope", "HealthRepository", "MediaPlayer", "WorkManager"]
+    },
+    "viewModel": {
+      "name": "MeditationViewModel",
+      "pattern": "MVI with StateFlow + sealed UiEvent",
+      "state": "sealed interface MeditationState { data class LIBRARY(val programs: List<MeditationProgram>, val sessions: List<MeditationSession>, val selectedFocus: MeditationFocus?) : MeditationState; data class PLAYER(val session: MeditationSession, val state: PlaybackState, val progress: Float, val currentTime: Int) : MeditationState; data class BREATHING(val pattern: BreathingPattern, val phase: BreathingPhase, val cycle: Int) : MeditationState; data class AMBIENT(val sounds: List<AmbientSound>, val playing: AmbientSound?, val volume: Float) : MeditationState; data class STATS(val stats: MeditationStats, val weeklyData: List<DailyMeditationSummary>) : MeditationState; data class PROGRAM_VIEW(val program: MeditationProgram, val sessions: List<MeditationSession>, val progress: ProgramProgress) : MeditationState; data class ERROR(val message: String) : MeditationState }",
+      "events": "sealed interface MeditationUiEvent { data class SelectSession(val session: MeditationSession) : MeditationUiEvent; data class PlaySession(val session: MeditationSession) : MeditationUiEvent; data class PauseSession() : MeditationUiEvent; data class StopSession(val completed: Boolean) : MeditationUiEvent; data class SeekTo(val position: Int) : MeditationUiEvent; data class StartBreathing(val pattern: BreathingPattern) : MeditationUiEvent; data class StopBreathing() : MeditationUiEvent; data class PlayAmbient(val sound: AmbientSound) : MeditationUiEvent; data class StopAmbient() : MeditationUiEvent; data class SetAmbientVolume(val volume: Float) : MeditationUiEvent; data class SelectFocus(val focus: MeditationFocus?) : MeditationUiEvent; data class ViewProgram(val programId: Long) : MeditationUiEvent; data class DownloadSession(val sessionId: Long) : MeditationUiEvent; data class LogMood(val before: Int, val after: Int) : MeditationUiEvent; data class LogStress(val before: Int, val after: Int) : MeditationUiEvent; data class NavigateBack() : MeditationUiEvent }",
+      "keyMethods": [
+        "fun onEvent(event: MeditationUiEvent)",
+        "val meditationState: StateFlow<MeditationState>"
+      ]
+    },
+    "composeScreen": {
+      "name": "MeditationScreen",
+      "components": [
+        "LibraryHome - featured programs, continue playing, by focus/category",
+        "SessionPlayer - full-screen with artwork, progress, controls, breathing sync",
+        "BreathingVisualizer - animated circle/sphere with inhale/hold/exhale phases",
+        "AmbientMixer - multi-track with individual volumes, save presets",
+        "ProgramDetail - session list, progress, instructor bio, download all",
+        "StatsDashboard - streak calendar, minutes chart, HRV correlation",
+        "QuickStart - emergency 1-3 min sessions, daily recommendation",
+        "SleepStories - separate tab with sleep-focused content",
+        "MeditationTimer - unguided with interval bells, background sounds"
+      ],
+      "layout": "Bottom tabs: Library / Timer / Breathing / Ambient / Stats. Library opens to LibraryHome with continue-playing card at top"
+    },
+    "navigationRoute": "meditation",
+    "requiredPermissions": [
+      "android.permission.POST_NOTIFICATIONS",
+      "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+      "android.permission.BODY_SENSORS"
+    ],
+    "mlIntegrationPoints": [
+      "Personalized session recommendation (content-based + collaborative)",
+      "Optimal meditation time prediction (context + circadian rhythm)",
+      "HRV-mood-meditation correlation analysis",
+      "Breathing pattern effectiveness scoring",
+      "Sleep quality prediction from evening meditation",
+      "Stress level inference from HRV + meditation adherence"
+    ],
+    "wearOsConsiderations": [
+      "Breathing exercise with haptic vibration cues (inhale/hold/exhale)",
+      "HRV real-time display during meditation",
+      "Quick-start 1-min breathing from complication",
+      "Session control (play/pause/skip) from watch",
+      "Standalone ambient sound playback (stored on watch)",
+      "Post-session mood logging via watch buttons",
+      "Haptic feedback for interval bells in unguided timer"
+    ]
+  },
+  "feature-calendar": {
+    "moduleName": "feature-calendar",
+    "purpose": "Native CalDAV/local calendar with event management, smart scheduling, conflict detection, and cross-module integration",
+    "domainModels": [
+      {
+        "name": "CalendarEvent",
+        "file": "CalendarModels.kt",
+        "definition": "@Entity(tableName = \"CalendarEvent\")\ndata class CalendarEvent(\n    @PrimaryKey val id: String,\n    val title: String,\n    val description: String?,\n    val startTime: Instant,\n    val endTime: Instant,\n    val isAllDay: Boolean = false,\n    val location: String?,\n    val calendarId: String,\n    val calendarColor: Int?,\n    val availability: Availability = Availability.BUSY,\n    val recurrenceRule: String?,\n    val reminderMinutes: List<Int> = emptyList(),\n    val conferenceUrl: String? = null,\n    val attendees: List<Attendee> = emptyList(),\n    val syncStatus: SyncStatus = SyncStatus.SYNCED,\n    val lastSynced: Instant = Instant.now(),\n    val source: EventSource = EventSource.LOCAL,\n    val linkedFocusBlockId: Long? = null,\n    val linkedTaskId: String? = null,\n    val travelTimeMinutes: Int = 0\n)",
+        "enums": [
+          "enum class Availability { FREE, BUSY, TENTATIVE, OUT_OF_OFFICE }",
+          "enum class SyncStatus { SYNCED, PENDING, CONFLICT, ERROR }",
+          "enum class EventSource { LOCAL, CALDAV, GOOGLE, OUTLOOK, EXCHANGE }"
+        ]
+      },
+      {
+        "name": "CalendarAccount",
+        "file": "CalendarModels.kt",
+        "definition": "@Entity(tableName = \"CalendarAccount\")\ndata class CalendarAccount(\n    @PrimaryKey(autoGenerate = true) val id: Long = 0,\n    val name: String,\n    val accountType: EventSource,\n    val url: String?,\n    val username: String?,\n    val encryptedPassword: String?,\n    val syncEnabled: Boolean = true,\n    val syncIntervalMinutes: Int = 15,\n    val selectedCalendars: List<String> = emptyList(),\n    val color: Int,\n    val isDefault: Boolean = false,\n    val lastSync: Instant?,\n    val syncError: String?\n)"
+      },
+      {
+        "name": "CalendarConflict",
+        "file": "CalendarModels.kt",
+        "definition": "data class CalendarConflict(\n    val event1: CalendarEvent,\n    val event2: CalendarEvent,\n    val conflictType: ConflictType,\n    val overlapMinutes: Int,\n    val suggestedResolution: ConflictResolution?\n)",
+        "enums": [
+          "enum class ConflictType { OVERLAP, BACK_TO_BACK_NO_BUFFER, TRAVEL_TIME, RECURRENCE_OVERLAP }",
+          "enum class ConflictResolution { MOVE_EVENT_1, MOVE_EVENT_2, SHORTEN_EVENT_1, SHORTEN_EVENT_2, DECLINE_EVENT_1, DECLINE_EVENT_2, KEEP_BOTH }"
+        ]
+      },
+      {
+        "name": "SmartSchedulingRequest",
+        "file": "CalendarModels.kt",
+        "definition": "data class SmartSchedulingRequest(\n    val title: String,\n    val durationMinutes: Int,\n    val preferredDays: List<DayOfWeek>?,\n    val preferredTimeRange: TimeRange?,\n    val avoidConflicts: Boolean = true,\n    val requireFocusTime: Boolean = false,\n    val energyLevel: EnergyLevel?,\n    val maxDaysOut: Int = 14,\n    val bufferMinutes: Int = 15\n)",
+        "related": [
+          "data class TimeRange(val start: LocalTime, val end: LocalTime)"
+        ]
+      },
+      {
+        "name": "SchedulingSuggestion",
+        "file": "CalendarModels.kt",
+        "definition": "data class SchedulingSuggestion(\n    val startTime: Instant,\n    val endTime: Instant,\n    val confidence: Float,\n    val reason: String,\n    val conflicts: List<CalendarConflict> = emptyList(),\n    val energyMatch: Float,\n    val travelTimeRequired: Int\n)"
+      }
+    ],
+    "daoInterfaces": [
+      {
+        "name": "CalendarEventDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(event: CalendarEvent): Long",
+          "@Query(\"SELECT * FROM CalendarEvent WHERE startTime BETWEEN :start AND :end ORDER BY startTime\") suspend fun getEventsInRange(start: Instant, end: Instant): List<CalendarEvent>",
+          "@Query(\"SELECT * FROM CalendarEvent WHERE calendarId = :calId AND startTime BETWEEN :start AND :end\") suspend fun getEventsForCalendar(calId: String, start: Instant, end: Instant): List<CalendarEvent>",
+          "@Query(\"SELECT * FROM CalendarEvent WHERE id = :id\") suspend fun getById(id: String): CalendarEvent?",
+          "@Query(\"DELETE FROM CalendarEvent WHERE id = :id\") suspend fun delete(id: String): Int",
+          "@Query(\"SELECT * FROM CalendarEvent WHERE recurrenceRule IS NOT NULL AND startTime < :until\") suspend fun getRecurringEvents(until: Instant): List<CalendarEvent>"
+        ]
+      },
+      {
+        "name": "CalendarAccountDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(account: CalendarAccount): Long",
+          "@Query(\"SELECT * FROM CalendarAccount WHERE syncEnabled = 1\") suspend fun getActiveAccounts(): List<CalendarAccount>",
+          "@Query(\"SELECT * FROM CalendarAccount WHERE id = :id\") suspend fun getById(id: Long): CalendarAccount?",
+          "@Query(\"UPDATE CalendarAccount SET lastSync = :time, syncError = :error WHERE id = :id\") suspend fun updateSyncStatus(id: Long, time: Instant, error: String?): Int"
+        ]
+      }
+    ],
+    "engineManager": {
+      "name": "CalendarEngine",
+      "type": "Singleton",
+      "responsibilities": [
+        "CalDAV sync engine (WebDAV + iCal parsing)",
+        "Google/Outlook/Exchange sync via platform APIs",
+        "Local calendar CRUD with recurrence expansion",
+        "Conflict detection and resolution suggestions",
+        "Smart scheduling with energy-aware placement",
+        "Travel time estimation (Maps integration)",
+        "Buffer time management between events",
+        "Focus block integration (auto-create from Focus)",
+        "Task scheduling from Scheduler/LifeLog",
+        "Reminder management with notification channels",
+        "Event templates and quick-create",
+        "Time zone handling for travel",
+        "Free/busy sharing with contacts",
+        "Calendar widget data provider"
+      ],
+      "keyMethods": [
+        "suspend fun syncAllAccounts(): Result<Unit>",
+        "suspend fun createEvent(event: CalendarEvent): Result<CalendarEvent>",
+        "suspend fun updateEvent(event: CalendarEvent): Result<Unit>",
+        "suspend fun deleteEvent(eventId: String): Result<Unit>",
+        "suspend fun getEventsInRange(start: Instant, end: Instant): Result<List<CalendarEvent>>",
+        "suspend fun detectConflicts(event: CalendarEvent): Result<List<CalendarConflict>>",
+        "suspend fun findAvailableSlots(request: SmartSchedulingRequest): Result<List<SchedulingSuggestion>>",
+        "suspend fun autoScheduleTask(task: ScheduledTask): Result<CalendarEvent?>",
+        "suspend fun addAccount(account: CalendarAccount): Result<CalendarAccount>",
+        "suspend fun removeAccount(accountId: Long): Result<Unit>",
+        "fun observeEventsInRange(start: Instant, end: Instant): Flow<List<CalendarEvent>>",
+        "fun observeTodayEvents(): Flow<List<CalendarEvent>>",
+        "suspend fun getFreeBusy(emails: List<String>, start: Instant, end: Instant): Result<Map<String, List<TimeRange>>>"
+      ],
+      "dependencies": ["Application", "CalendarRepository", "CoroutineScope", "WorkManager", "OkHttpClient", "iCal4j", "SmartScheduler", "FocusRepository"]
+    },
+    "viewModel": {
+      "name": "CalendarViewModel",
+      "pattern": "MVI with StateFlow + sealed UiEvent",
+      "state": "sealed interface CalendarState { data class MONTH_VIEW(val month: YearMonth, val events: Map<LocalDate, List<CalendarEvent>>, val selectedDate: LocalDate?) : CalendarState; data class WEEK_VIEW(val weekStart: LocalDate, val events: List<CalendarEvent>, val conflicts: List<CalendarConflict>) : CalendarState; data class DAY_VIEW(val date: LocalDate, val events: List<CalendarEvent>, val freeSlots: List<TimeRange>) : CalendarState; data class EVENT_DETAIL(val event: CalendarEvent, val conflicts: List<CalendarConflict>) : CalendarState; data class EVENT_EDITOR(val event: CalendarEvent?, val mode: EditorMode) : CalendarState; data class SMART_SCHEDULE(val request: SmartSchedulingRequest, val suggestions: List<SchedulingSuggestion>) : CalendarState; data class ACCOUNTS(val accounts: List<CalendarAccount>) : CalendarState; data class ERROR(val message: String) : CalendarState }",
+      "events": "sealed interface CalendarUiEvent { data class NavigateToDate(val date: LocalDate) : CalendarUiEvent; data class NavigateToMonth(val month: YearMonth) : CalendarUiEvent; data class SelectEvent(val eventId: String) : CalendarUiEvent; data class CreateEvent(val event: CalendarEvent) : CalendarUiEvent; data class UpdateEvent(val event: CalendarEvent) : CalendarUiEvent; data class DeleteEvent(val eventId: String) : CalendarUiEvent; data class DetectConflicts(val event: CalendarEvent) : CalendarUiEvent; data class ResolveConflict(val conflict: CalendarConflict, val resolution: ConflictResolution) : CalendarUiEvent; data class SmartSchedule(val request: SmartSchedulingRequest) : CalendarUiEvent; data class AcceptSuggestion(val suggestion: SchedulingSuggestion) : CalendarUiEvent; data class AddAccount(val account: CalendarAccount) : CalendarUiEvent; data class RemoveAccount(val accountId: Long) : CalendarUiEvent; data class SyncNow() : CalendarUiEvent; data class SetDefaultCalendar(val calendarId: String) : CalendarUiEvent; data class NavigateBack() : CalendarUiEvent }",
+      "keyMethods": [
+        "fun onEvent(event: CalendarUiEvent)",
+        "val calendarState: StateFlow<CalendarState>"
+      ]
+    },
+    "composeScreen": {
+      "name": "CalendarScreen",
+      "components": [
+        "MonthView - compact grid with event dots, tap for day view",
+        "WeekView - horizontal scroll, hourly grid, drag-drop resize/move",
+        "DayView - timeline with free slots highlighted, quick-add",
+        "EventEditor - full form with recurrence, attendees, travel time",
+        "ConflictResolver - side-by-side comparison with resolution buttons",
+        "SmartSchedulerPanel - natural language input, suggestion cards",
+        "AccountManager - list with sync status, add/edit/test connection",
+        "CalendarWidgetConfig - size, calendars, time range",
+        "FreeBusyPicker - for meeting scheduling with contacts"
+      ],
+      "layout": "Top app bar with view switcher (Month/Week/Day/3-Day), FAB for new event, side sheet for event details, bottom sheet for smart scheduler"
+    },
+    "navigationRoute": "calendar",
+    "requiredPermissions": [
+      "android.permission.READ_CALENDAR",
+      "android.permission.WRITE_CALENDAR",
+      "android.permission.POST_NOTIFICATIONS",
+      "android.permission.INTERNET",
+      "android.permission.ACCESS_NETWORK_STATE"
+    ],
+    "mlIntegrationPoints": [
+      "Smart scheduling: constraint satisfaction + preference learning",
+      "Travel time prediction: historical + Maps API",
+      "Conflict resolution ranking: user behavior learning",
+      "Event duration prediction from title/description",
+      "Recurrence pattern detection from event series",
+      "Optimal meeting time for attendees (availability ML)"
+    ],
+    "wearOsConsiderations": [
+      "Next event complication with time remaining",
+      "Agenda view for today/tomorrow",
+      "Quick event creation via voice",
+      "Haptic alert for upcoming events (configurable buffer)",
+      "Meeting join button for video conferences",
+      "Travel time alert with navigation launch",
+      "Offline event viewing with sync on reconnect"
+    ]
+  },
+  "feature-learning": {
+    "moduleName": "feature-learning",
+    "purpose": "Spaced repetition (FSRS/SM-2), flashcards, skill trees, progress analytics for efficient learning and knowledge retention",
+    "domainModels": [
+      {
+        "name": "Flashcard",
+        "file": "LearningModels.kt",
+        "definition": "@Entity(tableName = \"Flashcard\")\ndata class Flashcard(\n    @PrimaryKey(autoGenerate = true) val id: Long = 0,\n    val deckId: Long,\n    val front: String,\n    val back: String,\n    val frontImage: String?,\n    val backImage: String?,\n    val audioFront: String?,\n    val audioBack: String?,\n    val tags: List<String> = emptyList(),\n    val note: String?,\n    val createdAt: Instant = Instant.now(),\n    val updatedAt: Instant = Instant.now()\n)"
+      },
+      {
+        "name": "Deck",
+        "file": "LearningModels.kt",
+        "definition": "@Entity(tableName = \"Deck\")\ndata class Deck(\n    @PrimaryKey(autoGenerate = true) val id: Long = 0,\n    val name: String,\n    val description: String?,\n    val skillTreeId: Long?,\n    val parentDeckId: Long?,\n    val cardCount: Int = 0,\n    val newCardsToday: Int = 0,\n    val reviewCardsToday: Int = 0,\n    val algorithm: SrAlgorithm = SrAlgorithm.FSRS,\n    val fsrsParameters: FSRSParameters? = null,\n    val isActive: Boolean = true,\n    val color: Int = 0xFF3F51B5,\n    val icon: String = \"school\",\n    val createdAt: Instant = Instant.now()\n)",
+        "enums": [
+          "enum class SrAlgorithm { FSRS, SM2, LEITNER }"
+        ],
+        "related": [
+          "data class FSRSParameters(val w: FloatArray = floatArrayOf(0.4f, 0.6f, 2.4f, 5.8f, 4.93f, 0.94f, 0.86f, 0.01f, 1.49f, 0.14f, 0.94f, 2.18f, 0.05f, 0.34f, 1.26f, 0.29f, 2.61f))"
+        ]
+      },
+      {
+        "name": "CardReview",
+        "file": "LearningModels.kt",
+        "definition": "@Entity(tableName = \"CardReview\")\ndata class CardReview(\n    @PrimaryKey(autoGenerate = true) val id: Long = 0,\n    val cardId: Long,\n    val deckId: Long,\n    val rating: Rating,\n    val timestamp: Instant = Instant.now(),\n    val responseTimeMs: Long,\n    val easeFactor: Float,\n    val intervalDays: Int,\n    val stability: Float,\n    val difficulty: Float,\n    val retrievability: Float\n)",
+        "enums": [
+          "enum class Rating { AGAIN, HARD, GOOD, EASY }"
+        ]
+      },
+      {
+        "name": "CardState",
+        "file": "LearningModels.kt",
+        "definition": "@Entity(tableName = \"CardState\")\ndata class CardState(\n    @PrimaryKey val cardId: Long,\n    val deckId: Long,\n    val dueDate: Instant,\n    val stability: Float = 0f,\n    val difficulty: Float = 0f,\n    val elapsedDays: Int = 0,\n    val scheduledDays: Int = 0,\n    val reps: Int = 0,\n    val lapses: Int = 0,\n    val state: CardStateType = CardStateType.NEW,\n    val lastReview: Instant? = null\n)",
+        "enums": [
+          "enum class CardStateType { NEW, LEARNING, REVIEW, RELEARNING }"
+        ]
+      },
+      {
+        "name": "SkillTree",
+        "file": "LearningModels.kt",
+        "definition": "@Entity(tableName = \"SkillTree\")\ndata class SkillTree(\n    @PrimaryKey(autoGenerate = true) val id: Long = 0,\n    val name: String,\n    val description: String,\n    val rootNodeId: Long?,\n    val totalNodes: Int = 0,\n    val completedNodes: Int = 0,\n    val estimatedHours: Float = 0f,\n    val isActive: Boolean = true,\n    val createdAt: Instant = Instant.now()\n)"
+      },
+      {
+        "name": "SkillNode",
+        "file": "LearningModels.kt",
+        "definition": "@Entity(tableName = \"SkillNode\")\ndata class SkillNode(\n    @PrimaryKey(autoGenerate = true) val id: Long = 0,\n    val treeId: Long,\n    val name: String,\n    val description: String?,\n    val parentId: Long?,\n    val childIds: List<Long> = emptyList(),\n    val deckIds: List<Long> = emptyList(),\n    val xpReward: Int = 100,\n    val requiredXp: Int = 0,\n    val positionX: Float = 0f,\n    val positionY: Float = 0f,\n    val status: NodeStatus = NodeStatus.LOCKED,\n    val completedAt: Instant? = null\n)",
+        "enums": [
+          "enum class NodeStatus { LOCKED, AVAILABLE, IN_PROGRESS, COMPLETED, MASTERED }"
+        ]
+      },
+      {
+        "name": "LearningStats",
+        "file": "LearningModels.kt",
+        "definition": "data class LearningStats(\n    val totalCards: Int,\n    val cardsLearned: Int,\n    val cardsDue: Int,\n    val currentStreak: Int,\n    val longestStreak: Int,\n    val totalReviews: Int,\n    val averageEase: Float,\n    val retentionRate: Float,\n    val studyTimeTodayMinutes: Int,\n    val studyTimeWeekMinutes: Int,\n    val forecastNextWeek: Int\n)"
+      }
+    ],
+    "daoInterfaces": [
+      {
+        "name": "FlashcardDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(card: Flashcard): Long",
+          "@Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertAll(cards: List<Flashcard>): List<Long>",
+          "@Query(\"SELECT * FROM Flashcard WHERE deckId = :deckId\") suspend fun getByDeck(deckId: Long): List<Flashcard>",
+          "@Query(\"SELECT * FROM Flashcard WHERE deckId = :deckId AND id NOT IN (SELECT cardId FROM CardState WHERE deckId = :deckId)\") suspend fun getNewCards(deckId: Long, limit: Int): List<Flashcard>",
+          "@Query(\"SELECT * FROM Flashcard WHERE id IN (:ids)\") suspend fun getByIds(ids: List<Long>): List<Flashcard>"
+        ]
+      },
+      {
+        "name": "DeckDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(deck: Deck): Long",
+          "@Query(\"SELECT * FROM Deck WHERE isActive = 1 ORDER BY name\") fun observeActiveDecks(): Flow<List<Deck>>",
+          "@Query(\"SELECT * FROM Deck WHERE skillTreeId = :treeId\") suspend fun getDecksForTree(treeId: Long): List<Deck>",
+          "@Query(\"UPDATE Deck SET newCardsToday = :new, reviewCardsToday = :review WHERE id = :id\") suspend fun updateDailyCounts(id: Long, new: Int, review: Int): Int"
+        ]
+      },
+      {
+        "name": "CardReviewDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(review: CardReview): Long",
+          "@Query(\"SELECT * FROM CardReview WHERE cardId = :cardId ORDER BY timestamp DESC LIMIT :limit\") suspend fun getCardHistory(cardId: Long, limit: Int): List<CardReview>",
+          "@Query(\"SELECT * FROM CardReview WHERE deckId = :deckId AND timestamp BETWEEN :start AND :end\") suspend fun getDeckReviewsInRange(deckId: Long, start: Instant, end: Instant): List<CardReview>"
+        ]
+      },
+      {
+        "name": "CardStateDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsert(state: CardState): Unit",
+          "@Query(\"SELECT * FROM CardState WHERE deckId = :deckId AND dueDate <= :now ORDER BY dueDate LIMIT :limit\") suspend fun getDueCards(deckId: Long, now: Instant, limit: Int): List<CardState>",
+          "@Query(\"SELECT * FROM CardState WHERE cardId = :cardId\") suspend fun getByCardId(cardId: Long): CardState?",
+          "@Query(\"SELECT COUNT(*) FROM CardState WHERE deckId = :deckId AND dueDate <= :now\") suspend fun getDueCount(deckId: Long, now: Instant): Int"
+        ]
+      },
+      {
+        "name": "SkillTreeDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(tree: SkillTree): Long",
+          "@Query(\"SELECT * FROM SkillTree WHERE isActive = 1\") fun observeActiveTrees(): Flow<List<SkillTree>>"
+        ]
+      },
+      {
+        "name": "SkillNodeDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(node: SkillNode): Long",
+          "@Query(\"SELECT * FROM SkillNode WHERE treeId = :treeId\") suspend fun getNodesForTree(treeId: Long): List<SkillNode>",
+          "@Query(\"UPDATE SkillNode SET status = :status, completedAt = :time WHERE id = :id\") suspend fun updateStatus(id: Long, status: NodeStatus, time: Instant?): Int"
+        ]
+      }
+    ],
+    "engineManager": {
+      "name": "LearningEngine",
+      "type": "Singleton",
+      "responsibilities": [
+        "FSRS algorithm implementation (stability, difficulty, retrievability)",
+        "SM-2 algorithm as fallback/option",
+        "Leitner system for simple use cases",
+        "Card scheduling and due date calculation",
+        "Review session management (new, learning, review, relearning)",
+        "Skill tree progression and unlocking logic",
+        "XP system and mastery tracking",
+        "Daily review limit and new card limits",
+        "Statistics calculation (retention, forecast, streak)",
+        "Deck/card import/export (Anki .apkg, CSV, JSON)",
+        "Image/audio handling for cards",
+        "Background sync of review data",
+        "Optimal review time notification"
+      ],
+      "keyMethods": [
+        "suspend fun createDeck(deck: Deck): Result<Deck>",
+        "suspend fun addCardsToDeck(deckId: Long, cards: List<Flashcard>): Result<List<Flashcard>>",
+        "suspend fun startReviewSession(deckId: Long, limit: Int = 20): Result<ReviewSession>",
+        "suspend fun submitReview(cardId: Long, rating: Rating, responseTimeMs: Long): Result<CardState>",
+        "suspend fun getDueCards(deckId: Long, limit: Int): Result<List<CardWithState>>",
+        "suspend fun getStats(deckId: Long? = null): Result<LearningStats>",
+        "suspend fun createSkillTree(tree: SkillTree): Result<SkillTree>",
+        "suspend fun addNodeToTree(node: SkillNode): Result<SkillNode>",
+        "suspend fun completeNode(nodeId: Long): Result<Unit>",
+        "suspend fun importAnkiPackage(filePath: String): Result<ImportResult>",
+        "suspend fun exportDeck(deckId: Long, format: ExportFormat): Result<String>",
+        "fun observeDueCount(deckId: Long): Flow<Int>",
+        "fun observeDeckStats(deckId: Long): Flow<DeckStats>"
+      ],
+      "dependencies": ["Application", "LearningRepository", "CoroutineScope", "WorkManager", "MediaPlayer"]
+    },
+    "viewModel": {
+      "name": "LearningViewModel",
+      "pattern": "MVI with StateFlow + sealed UiEvent",
+      "state": "sealed interface LearningState { data class DECK_LIST(val decks: List<Deck>, val stats: LearningStats) : LearningState; data class REVIEW_SESSION(val session: ReviewSession, val currentCard: CardWithState?, val progress: Float) : LearningState; data class CARD_EDITOR(val deckId: Long, val card: Flashcard?, val mode: EditorMode) : LearningState; data class DECK_DETAIL(val deck: Deck, val cards: List<Flashcard>, val stats: DeckStats) : LearningState; data class SKILL_TREE_VIEW(val tree: SkillTree, val nodes: List<SkillNode>, val progress: TreeProgress) : LearningState; data class STATS_DASHBOARD(val stats: LearningStats, val heatmap: Map<LocalDate, Int>, val retentionChart: List<RetentionPoint>) : LearningState; data class IMPORT_EXPORT(val decks: List<Deck>) : LearningState; data class ERROR(val message: String) : LearningState }",
+      "events": "sealed interface LearningUiEvent { data class SelectDeck(val deckId: Long) : LearningUiEvent; data class StartReview(val deckId: Long, val limit: Int) : LearningUiEvent; data class SubmitReview(val cardId: Long, val rating: Rating, val responseTimeMs: Long) : LearningUiEvent; data class EndSession() : LearningUiEvent; data class CreateDeck(val deck: Deck) : LearningUiEvent; data class UpdateDeck(val deck: Deck) : LearningUiEvent; data class AddCards(val deckId: Long, val cards: List<Flashcard>) : LearningUiEvent; data class EditCard(val card: Flashcard) : LearningUiEvent; data class DeleteCard(val cardId: Long) : LearningUiEvent; data class ViewSkillTree(val treeId: Long) : LearningUiEvent; data class CompleteNode(val nodeId: Long) : LearningUiEvent; data class ImportAnki(val filePath: String) : LearningUiEvent; data class ExportDeck(val deckId: Long, val format: ExportFormat) : LearningUiEvent; data class NavigateBack() : LearningUiEvent }",
+      "keyMethods": [
+        "fun onEvent(event: LearningUiEvent)",
+        "val learningState: StateFlow<LearningState>"
+      ]
+    },
+    "composeScreen": {
+      "name": "LearningScreen",
+      "components": [
+        "DeckList - cards with due counts, progress rings, streak badges",
+        "ReviewSession - full-screen card flip, rating buttons (Again/Hard/Good/Easy)",
+        "CardEditor - rich text, image picker, audio recorder, tag chips",
+        "SkillTreeVisualizer - DAG layout with nodes, edges, progress, tap to explore",
+        "StatsDashboard - heatmap calendar, retention curve, forecast, time distribution",
+        "DeckDetail - card browser, search, filter by state, bulk actions",
+        "ImportExport - Anki/CSV/JSON with preview, deck mapping",
+        "QuickReview - widget-style 5 card rapid review",
+        "AlgorithmSettings - FSRS parameters, SM-2 options, daily limits"
+      ],
+      "layout": "Bottom tabs: Decks / Review / Skill Trees / Stats / Import. Decks opens to DeckList with FAB for new deck"
+    },
+    "navigationRoute": "learning",
+    "requiredPermissions": [
+      "android.permission.POST_NOTIFICATIONS",
+      "android.permission.READ_EXTERNAL_STORAGE",
+      "android.permission.WRITE_EXTERNAL_STORAGE"
+    ],
+    "mlIntegrationPoints": [
+      "FSRS parameter optimization per user (gradient descent on review history)",
+      "Difficulty prediction for new cards (content analysis)",
+      "Optimal review time prediction (circadian + history)",
+      "Skill tree prerequisite inference (graph analysis)",
+      "Card similarity detection for deduplication (embeddings)",
+      "Learning path recommendation (knowledge tracing)"
+    ],
+    "wearOsConsiderations": [
+      "Quick review: 3-card session with swipe ratings",
+      "Haptic feedback for rating buttons",
+      "Due count complication",
+      "Streak complication",
+      "Voice rating (Again/Hard/Good/Easy) via phone",
+      "Offline review sync",
+      "Audio card playback on watch speaker"
+    ]
+  },
+  "feature-social": {
+    "moduleName": "feature-social",
+    "purpose": "Contact enrichment, interaction logging, relationship strength tracking, birthday/anniversary reminders, and social health insights",
+    "domainModels": [
+      {
+        "name": "Contact",
+        "file": "SocialModels.kt",
+        "definition": "@Entity(tableName = \"Contact\")\ndata class Contact(\n    @PrimaryKey(autoGenerate = true) val id: Long = 0,\n    val systemContactId: String?,\n    val displayName: String,\n    val firstName: String?,\n    val lastName: String?,\n    val phoneNumbers: List<PhoneNumber> = emptyList(),\n    val emails: List<EmailAddress> = emptyList(),\n    val addresses: List<PostalAddress> = emptyList(),\n    val birthday: LocalDate?,\n    val anniversary: LocalDate?,\n    val company: String?,\n    val jobTitle: String?,\n    val nickname: String?,\n    val notes: String?,\n    val photoUri: String?,\n    val relationshipType: RelationshipType = RelationshipType.OTHER,\n    val closeness: ClosenessLevel = ClosenessLevel.ACQUAINTANCE,\n    val tags: List<String> = emptyList(),\n    val isFavorite: Boolean = false,\n    val reminderFrequency: ReminderFrequency = ReminderFrequency.NONE,\n    val lastInteraction: Instant?,\n    val nextSuggestedInteraction: Instant?,\n    val createdAt: Instant = Instant.now(),\n    val updatedAt: Instant = Instant.now()\n)",
+        "enums": [
+          "enum class RelationshipType { FAMILY, PARTNER, CLOSE_FRIEND, FRIEND, COLLEAGUE, ACQUAINTANCE, MENTOR, MENTEE, CLIENT, VENDOR, NEIGHBOR, OTHER }",
+          "enum class ClosenessLevel { STRANGER, ACQUAINTANCE, CASUAL, CLOSE, INNER_CIRCLE }",
+          "enum class ReminderFrequency { NONE, WEEKLY, BIWEEKLY, MONTHLY, QUARTERLY, YEARLY, CUSTOM }"
+        ],
+        "related": [
+          "data class PhoneNumber(val number: String, val type: PhoneType, val isPrimary: Boolean = false)",
+          "data class EmailAddress(val address: String, val type: EmailType, val isPrimary: Boolean = false)",
+          "data class PostalAddress(val street: String, val city: String, val state: String, val postalCode: String, val country: String, val type: AddressType)",
+          "enum class PhoneType { MOBILE, HOME, WORK, FAX, OTHER }",
+          "enum class EmailType { PERSONAL, WORK, OTHER }",
+          "enum class AddressType { HOME, WORK, OTHER }"
+        ]
+      },
+      {
+        "name": "Interaction",
+        "file": "SocialModels.kt",
+        "definition": "@Entity(tableName = \"Interaction\")\ndata class Interaction(\n    @PrimaryKey(autoGenerate = true) val id: Long = 0,\n    val contactId: Long,\n    val type: InteractionType,\n    val timestamp: Instant = Instant.now(),\n    val durationMinutes: Int?,\n    val location: String?,\n    val notes: String?,\n    val mood: Int?,\n    val energy: Int?,\n    val initiator: Initiator = Initiator.ME,\n    val quality: InteractionQuality = InteractionQuality.NEUTRAL,\n    val linkedEventId: String?\n)",
+        "enums": [
+          "enum class InteractionType { CALL, VIDEO_CALL, TEXT, EMAIL, IN_PERSON, SOCIAL_MEDIA, LETTER, GIFT, FAVOR, SHARED_ACTIVITY, OTHER }",
+          "enum class Initiator { ME, THEM, MUTUAL }",
+          "enum class InteractionQuality { NEGATIVE, NEUTRAL, POSITIVE, VERY_POSITIVE }"
+        ]
+      },
+      {
+        "name": "RelationshipScore",
+        "file": "SocialModels.kt",
+        "definition": "@Entity(tableName = \"RelationshipScore\")\ndata class RelationshipScore(\n    @PrimaryKey val contactId: Long,\n    val score: Float,\n    val frequencyScore: Float,\n    val recencyScore: Float,\n    val qualityScore: Float,\n    val depthScore: Float,\n    val balanceScore: Float,\n    val trend: TrendDirection,\n    val lastCalculated: Instant = Instant.now()\n)",
+        "enums": [
+          "enum class TrendDirection { IMPROVING, STABLE, DECLINING, CRITICAL }"
+        ]
+      },
+      {
+        "name": "SpecialDate",
+        "file": "SocialModels.kt",
+        "definition": "@Entity(tableName = \"SpecialDate\")\ndata class SpecialDate(\n    @PrimaryKey(autoGenerate = true) val id: Long = 0,\n    val contactId: Long,\n    val type: SpecialDateType,\n    val date: LocalDate,\n    val isRecurring: Boolean = true,\n    val reminderDaysBefore: List<Int> = listOf(7, 3, 1),\n    val customMessage: String?,\n    val giftIdeas: List<String> = emptyList(),\n    val isNotified: Boolean = false\n)",
+        "enums": [
+          "enum class SpecialDateType { BIRTHDAY, ANNIVERSARY, MET_DATE, CUSTOM }"
+        ]
+      },
+      {
+        "name": "SocialInsight",
+        "file": "SocialModels.kt",
+        "definition": "data class SocialInsight(\n    val type: InsightType,\n    val title: String,\n    val description: String,\n    val contactIds: List<Long>,\n    val actionable: Boolean,\n    val suggestedAction: String?,\n    val priority: InsightPriority\n)",
+        "enums": [
+          "enum class InsightType { NEGLECTED_CONTACT, UPCOMING_SPECIAL_DATE, INTERACTION_IMBALANCE, RELATIONSHIP_DECLINING, RECONNECTION_OPPORTUNITY, NETWORK_GAP, QUALITY_DECLINE }",
+          "enum class InsightPriority { LOW, MEDIUM, HIGH, URGENT }"
+        ]
+      }
+    ],
+    "daoInterfaces": [
+      {
+        "name": "ContactDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(contact: Contact): Long",
+          "@Query(\"SELECT * FROM Contact WHERE isFavorite = 1 ORDER BY displayName\") fun observeFavorites(): Flow<List<Contact>>",
+          "@Query(\"SELECT * FROM Contact WHERE relationshipType = :type ORDER BY closeness DESC\") suspend fun getByRelationship(type: RelationshipType): List<Contact>",
+          "@Query(\"SELECT * FROM Contact WHERE birthday IS NOT NULL AND strftime('%m-%d', birthday) = strftime('%m-%d', 'now')\") suspend fun getTodaysBirthdays(): List<Contact>",
+          "@Query(\"SELECT * FROM Contact WHERE nextSuggestedInteraction <= :now ORDER BY nextSuggestedInteraction\") suspend fun getDueForInteraction(now: Instant): List<Contact>",
+          "@Query(\"SELECT * FROM Contact WHERE displayName LIKE :query OR nickname LIKE :query\") suspend fun search(query: String): List<Contact>"
+        ]
+      },
+      {
+        "name": "InteractionDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(interaction: Interaction): Long",
+          "@Query(\"SELECT * FROM Interaction WHERE contactId = :contactId ORDER BY timestamp DESC LIMIT :limit\") suspend fun getForContact(contactId: Long, limit: Int): List<Interaction>",
+          "@Query(\"SELECT * FROM Interaction WHERE timestamp BETWEEN :start AND :end ORDER BY timestamp DESC\") suspend fun getInRange(start: Instant, end: Instant): List<Interaction>",
+          "@Query(\"SELECT COUNT(*), AVG(quality) FROM Interaction WHERE contactId = :contactId AND timestamp >= :since\") suspend fun getContactStats(contactId: Long, since: Instant): Pair<Int, Float>?"
+        ]
+      },
+      {
+        "name": "RelationshipScoreDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsert(score: RelationshipScore): Unit",
+          "@Query(\"SELECT * FROM RelationshipScore ORDER BY score DESC LIMIT :limit\") suspend fun getTopRelationships(limit: Int): List<RelationshipScore>",
+          "@Query(\"SELECT * FROM RelationshipScore WHERE trend = :trend\") suspend fun getByTrend(trend: TrendDirection): List<RelationshipScore>"
+        ]
+      },
+      {
+        "name": "SpecialDateDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(date: SpecialDate): Long",
+          "@Query(\"SELECT * FROM SpecialDate WHERE contactId = :contactId\") suspend fun getForContact(contactId: Long): List<SpecialDate>",
+          "@Query(\"SELECT * FROM SpecialDate WHERE date = :date\") suspend fun getForDate(date: LocalDate): List<SpecialDate>",
+          "@Query(\"SELECT * FROM SpecialDate WHERE date BETWEEN :start AND :end ORDER BY date\") suspend fun getUpcoming(start: LocalDate, end: LocalDate): List<SpecialDate>"
+        ]
+      }
+    ],
+    "engineManager": {
+      "name": "SocialEngine",
+      "type": "Singleton",
+      "responsibilities": [
+        "Contact sync from device ContactsProvider",
+        "Contact enrichment (social profiles, company info via APIs)",
+        "Interaction logging (auto from call log, SMS, calendar + manual)",
+        "Relationship strength scoring algorithm",
+        "Birthday/anniversary tracking with advance reminders",
+        "Interaction suggestions based on frequency/recency/quality",
+        "Social health insights generation",
+        "Gift idea tracking and occasion planning",
+        "Contact grouping and tagging",
+        "Export/import (vCard, CSV)",
+        "Privacy controls (local-only, no cloud)",
+        "Integration with Calendar for event linking",
+        "Duplicate contact detection and merging"
+      ],
+      "keyMethods": [
+        "suspend fun syncDeviceContacts(): Result<Int>",
+        "suspend fun createContact(contact: Contact): Result<Contact>",
+        "suspend fun updateContact(contact: Contact): Result<Unit>",
+        "suspend fun logInteraction(interaction: Interaction): Result<Interaction>",
+        "suspend fun getRelationshipScore(contactId: Long): Result<RelationshipScore>",
+        "suspend fun recalculateAllScores(): Result<Unit>",
+        "suspend fun getDueInteractions(): Result<List<Contact>>",
+        "suspend fun getUpcomingSpecialDates(days: Int = 30): Result<List<SpecialDate>>",
+        "suspend fun generateInsights(): Result<List<SocialInsight>>",
+        "suspend fun addSpecialDate(date: SpecialDate): Result<SpecialDate>",
+        "suspend fun mergeContacts(primaryId: Long, duplicateId: Long): Result<Unit>",
+        "fun observeFavorites(): Flow<List<Contact>>",
+        "fun observeTodaysBirthdays(): Flow<List<Contact>>",
+        "suspend fun exportContacts(format: ExportFormat): Result<String>"
+      ],
+      "dependencies": ["Application", "SocialRepository", "CoroutineScope", "ContactsProvider", "WorkManager", "CalendarRepository"]
+    },
+    "viewModel": {
+      "name": "SocialViewModel",
+      "pattern": "MVI with StateFlow + sealed UiEvent",
+      "state": "sealed interface SocialState { data class CONTACT_LIST(val contacts: List<Contact>, val filter: ContactFilter, val searchQuery: String) : SocialState; data class CONTACT_DETAIL(val contact: Contact, val interactions: List<Interaction>, val score: RelationshipScore, val specialDates: List<SpecialDate>) : SocialState; data class INTERACTION_LOG(val contactId: Long, val interactions: List<Interaction>) : SocialState; data class INSIGHTS(val insights: List<SocialInsight>, val neglectedContacts: List<Contact>) : SocialState; data class UPCOMING_DATES(val dates: List<SpecialDateWithContact>) : SocialState; data class CONTACT_EDITOR(val contact: Contact?, val mode: EditorMode) : SocialState; data class ERROR(val message: String) : SocialState }",
+      "events": "sealed interface SocialUiEvent { data class LoadContacts(val filter: ContactFilter) : SocialUiEvent; data class SearchContacts(val query: String) : SocialUiEvent; data class SelectContact(val contactId: Long) : SocialUiEvent; data class CreateContact(val contact: Contact) : SocialUiEvent; data class UpdateContact(val contact: Contact) : SocialUiEvent; data class LogInteraction(val interaction: Interaction) : SocialUiEvent; data class AddSpecialDate(val date: SpecialDate) : SocialUiEvent; data class RecalculateScores() : SocialUiEvent; data class GenerateInsights() : SocialUiEvent; data class DismissInsight(val insightId: String) : SocialUiEvent; data class SyncContacts() : SocialUiEvent; data class MergeContacts(val primaryId: Long, val duplicateId: Long) : SocialUiEvent; data class ExportContacts(val format: ExportFormat) : SocialUiEvent; data class NavigateBack() : SocialUiEvent }",
+      "keyMethods": [
+        "fun onEvent(event: SocialUiEvent)",
+        "val socialState: StateFlow<SocialState>"
+      ]
+    },
+    "composeScreen": {
+      "name": "SocialScreen",
+      "components": [
+        "ContactList - alphabetical sections, favorite stars, relationship badges, search",
+        "ContactDetail - interaction timeline, score breakdown, special dates, quick actions",
+        "InteractionLogger - quick log with type chips, duration, mood, notes",
+        "InsightsFeed - cards with priority colors, action buttons",
+        "UpcomingDates - calendar view with gift ideas, reminder settings",
+        "RelationshipGraph - network visualization with strength edges",
+        "ContactEditor - rich form with photo, multi-field, tags, custom fields",
+        "DuplicateDetector - side-by-side merge preview",
+        "SocialHealthDashboard - streak, diversity, balance metrics"
+      ],
+      "layout": "Bottom tabs: Contacts / Insights / Dates / Health. Contacts opens to ContactList with FAB for new contact, search in app bar"
+    },
+    "navigationRoute": "social",
+    "requiredPermissions": [
+      "android.permission.READ_CONTACTS",
+      "android.permission.WRITE_CONTACTS",
+      "android.permission.READ_CALL_LOG",
+      "android.permission.READ_SMS",
+      "android.permission.POST_NOTIFICATIONS"
+    ],
+    "mlIntegrationPoints": [
+      "Relationship scoring: weighted factors (frequency, recency, quality, depth, balance)",
+      "Contact enrichment: NLP on notes/emails for inferred attributes",
+      "Interaction type classification from raw logs",
+      "Optimal contact timing prediction",
+      "Gift suggestion from interaction history + interests",
+      "Social network gap analysis (graph centrality)",
+      "Relationship decay modeling (survival analysis)"
+    ],
+    "wearOsConsiderations": [
+      "Birthday/anniversary complications with countdown",
+      "Quick interaction log via voice or buttons",
+      "Neglected contact alerts with one-tap \"Thinking of you\" message",
+      "Special date reminders with gift idea preview",
+      "Contact photo complication for favorites",
+      "Offline interaction logging with sync"
+    ]
+  },
+  "feature-travel": {
+    "moduleName": "feature-travel",
+    "purpose": "Trip planning, itinerary management, packing lists, expense splitting, offline maps, and travel document organization",
+    "domainModels": [
+      {
+        "name": "Trip",
+        "file": "TravelModels.kt",
+        "definition": "@Entity(tableName = \"Trip\")\ndata class Trip(\n    @PrimaryKey(autoGenerate = true) val id: Long = 0,\n    val name: String,\n    val description: String?,\n    val startDate: LocalDate,\n    val endDate: LocalDate,\n    val status: TripStatus = TripStatus.PLANNING,\n    val destination: String,\n    val destinationCoords: Coordinates?,\n    val timezone: String,\n    val currency: String,\n    val budgetTotal: Float?,\n    val budgetSpent: Float = 0f,\n    val coverImage: String?,\n    val isShared: Boolean = false,\n    val sharedWith: List<Long> = emptyList(),\n    val createdAt: Instant = Instant.now(),\n    val updatedAt: Instant = Instant.now()\n)",
+        "enums": [
+          "enum class TripStatus { PLANNING, BOOKED, IN_PROGRESS, COMPLETED, CANCELLED }"
+        ],
+        "related": [
+          "data class Coordinates(val lat: Double, val lng: Double)"
+        ]
+      },
+      {
+        "name": "ItineraryItem",
+        "file": "TravelModels.kt",
+        "definition": "@Entity(tableName = \"ItineraryItem\")\ndata class ItineraryItem(\n    @PrimaryKey(autoGenerate = true) val id: Long = 0,\n    val tripId: Long,\n    val day: Int,\n    val startTime: LocalTime,\n    val endTime: LocalTime,\n    val title: String,\n    val description: String?,\n    val location: String?,\n    val coordinates: Coordinates?,\n    val type: ItineraryType,\n    val confirmationNumber: String?,\n    val bookingUrl: String?,\n    val cost: Float?,\n    val currency: String?,\n    val isBooked: Boolean = false,\n    val reminderMinutes: Int = 30,\n    val transportDetails: TransportDetails?,\n    val notes: String?\n)",
+        "enums": [
+          "enum class ItineraryType { FLIGHT, TRAIN, BUS, FERRY, CAR_RENTAL, ACCOMMODATION, ACTIVITY, RESTAURANT, MEETING, FREE_TIME, TRANSFER, OTHER }"
+        ],
+        "related": [
+          "data class TransportDetails(val from: String, val to: String, val carrier: String?, val flightNumber: String?, val seat: String?, val gate: String?, val terminal: String?)"
+        ]
+      },
+      {
+        "name": "PackingItem",
+        "file": "TravelModels.kt",
+        "definition": "@Entity(tableName = \"PackingItem\")\ndata class PackingItem(\n    @PrimaryKey(autoGenerate = true) val id: Long = 0,\n    val tripId: Long,\n    val name: String,\n    val category: PackingCategory,\n    val quantity: Int = 1,\n    val isPacked: Boolean = false,\n    val isEssential: Boolean = false,\n    val weightGrams: Int?,\n    val notes: String?,\n    val assignedTo: Long?\n)",
+        "enums": [
+          "enum class PackingCategory { DOCUMENTS, ELECTRONICS, CLOTHING, TOILETRIES, MEDICATIONS, MONEY, ENTERTAINMENT, OUTDOOR, KIDS, PETS, OTHER }"
+        ]
+      },
+      {
+        "name": "TravelExpense",
+        "file": "TravelModels.kt",
+        "definition": "@Entity(tableName = \"TravelExpense\")\ndata class TravelExpense(\n    @PrimaryKey(autoGenerate = true) val id: Long = 0,\n    val tripId: Long,\n    val date: LocalDate,\n    val amount: Float,\n    val currency: String,\n    val category: ExpenseCategory,\n    val description: String,\n    val paidBy: Long,\n    val splitBetween: List<Long> = emptyList(),\n    val receiptImage: String?,\n    val location: String?,\n    val isReimbursed: Boolean = false,\n    val tags: List<String> = emptyList()\n)",
+        "enums": [
+          "enum class ExpenseCategory { TRANSPORT, ACCOMMODATION, FOOD, ACTIVITIES, SHOPPING, INSURANCE, VISAS, TIPS, EMERGENCY, OTHER }"
+        ]
+      },
+      {
+        "name": "TravelDocument",
+        "file": "TravelModels.kt",
+        "definition": "@Entity(tableName = \"TravelDocument\")\ndata class TravelDocument(\n    @PrimaryKey(autoGenerate = true) val id: Long = 0,\n    val tripId: Long,\n    val name: String,\n    val type: DocumentType,\n    val filePath: String,\n    val mimeType: String,\n    val expiryDate: LocalDate?,\n    val issuingCountry: String?,\n    val documentNumber: String?,\n    val isCritical: Boolean = false,\n    val notes: String?\n)",
+        "enums": [
+          "enum class DocumentType { PASSPORT, VISA, ID_CARD, DRIVING_LICENSE, INSURANCE, TICKET, RESERVATION, VACCINATION, PRESCRIPTION, EMERGENCY_CONTACT, OTHER }"
+        ]
+      },
+      {
+        "name": "OfflineMapRegion",
+        "file": "TravelModels.kt",
+        "definition": "@Entity(tableName = \"OfflineMapRegion\")\ndata class OfflineMapRegion(\n    @PrimaryKey(autoGenerate = true) val id: Long = 0,\n    val tripId: Long,\n    val name: String,\n    val bounds: MapBounds,\n    val zoomMin: Int,\n    val zoomMax: Int,\n    val downloadStatus: DownloadStatus = DownloadStatus.PENDING,\n    val fileSizeBytes: Long = 0,\n    val downloadedAt: Instant?,\n    val expiresAt: Instant?\n)",
+        "enums": [
+          "enum class DownloadStatus { PENDING, DOWNLOADING, COMPLETED, FAILED, EXPIRED }"
+        ],
+        "related": [
+          "data class MapBounds(val north: Double, val south: Double, val east: Double, val west: Double)"
+        ]
+      }
+    ],
+    "daoInterfaces": [
+      {
+        "name": "TripDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(trip: Trip): Long",
+          "@Query(\"SELECT * FROM Trip WHERE status IN (:statuses) ORDER BY startDate\") suspend fun getByStatus(statuses: List<TripStatus>): List<Trip>",
+          "@Query(\"SELECT * FROM Trip WHERE id = :id\") suspend fun getById(id: Long): Trip?",
+          "@Query(\"UPDATE Trip SET status = :status, updatedAt = :updated WHERE id = :id\") suspend fun updateStatus(id: Long, status: TripStatus, updated: Instant): Int"
+        ]
+      },
+      {
+        "name": "ItineraryItemDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(item: ItineraryItem): Long",
+          "@Query(\"SELECT * FROM ItineraryItem WHERE tripId = :tripId ORDER BY day, startTime\") suspend fun getForTrip(tripId: Long): List<ItineraryItem>",
+          "@Query(\"SELECT * FROM ItineraryItem WHERE tripId = :tripId AND day = :day ORDER BY startTime\") suspend fun getForDay(tripId: Long, day: Int): List<ItineraryItem>",
+          "@Query(\"SELECT * FROM ItineraryItem WHERE tripId = :tripId AND startTime BETWEEN :start AND :end\") suspend fun getInTimeRange(tripId: Long, start: Instant, end: Instant): List<ItineraryItem>"
+        ]
+      },
+      {
+        "name": "PackingItemDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(item: PackingItem): Long",
+          "@Query(\"SELECT * FROM PackingItem WHERE tripId = :tripId ORDER BY category, isPacked, name\") suspend fun getForTrip(tripId: Long): List<PackingItem>",
+          "@Query(\"UPDATE PackingItem SET isPacked = :packed WHERE id = :id\") suspend fun setPacked(id: Long, packed: Boolean): Int",
+          "@Query(\"SELECT COUNT(*) FROM PackingItem WHERE tripId = :tripId AND isPacked = 1\"), SELECT COUNT(*) FROM PackingItem WHERE tripId = :tripId\") suspend fun getPackingProgress(tripId: Long): Pair<Int, Int>"
+        ]
+      },
+      {
+        "name": "TravelExpenseDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(expense: TravelExpense): Long",
+          "@Query(\"SELECT * FROM TravelExpense WHERE tripId = :tripId ORDER BY date DESC\") suspend fun getForTrip(tripId: Long): List<TravelExpense>",
+          "@Query(\"SELECT category, SUM(amount) FROM TravelExpense WHERE tripId = :tripId GROUP BY category\") suspend fun getExpensesByCategory(tripId: Long): List<Pair<String, Float>>",
+          "@Query(\"SELECT paidBy, SUM(amount) FROM TravelExpense WHERE tripId = :tripId GROUP BY paidBy\") suspend fun getPaidBySummary(tripId: Long): List<Pair<Long, Float>>"
+        ]
+      },
+      {
+        "name": "TravelDocumentDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(doc: TravelDocument): Long",
+          "@Query(\"SELECT * FROM TravelDocument WHERE tripId = :tripId ORDER BY type, name\") suspend fun getForTrip(tripId: Long): List<TravelDocument>",
+          "@Query(\"SELECT * FROM TravelDocument WHERE tripId = :tripId AND expiryDate IS NOT NULL AND expiryDate < :date\") suspend fun getExpiringSoon(tripId: Long, date: LocalDate): List<TravelDocument>"
+        ]
+      },
+      {
+        "name": "OfflineMapRegionDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(region: OfflineMapRegion): Long",
+          "@Query(\"SELECT * FROM OfflineMapRegion WHERE tripId = :tripId\") suspend fun getForTrip(tripId: Long): List<OfflineMapRegion>",
+          "@Query(\"UPDATE OfflineMapRegion SET downloadStatus = :status, fileSizeBytes = :size, downloadedAt = :time WHERE id = :id\") suspend fun updateDownloadStatus(id: Long, status: DownloadStatus, size: Long, time: Instant?): Int"
+        ]
+      }
+    ],
+    "engineManager": {
+      "name": "TravelEngine",
+      "type": "Singleton",
+      "responsibilities": [
+        "Trip lifecycle management (planning → booked → in progress → completed)",
+        "Itinerary builder with drag-drop, time conflict detection",
+        "Packing list templates by trip type/duration/climate",
+        "Expense tracking with multi-currency and split calculations",
+        "Document vault with expiry alerts",
+        "Offline map download management (MapLibre/OSM)",
+        "Flight/hotel confirmation parsing from emails (optional)",
+        "Timezone handling for itinerary display",
+        "Weather integration for destination",
+        "Travel checklist (visas, vaccines, insurance)",
+        "Collaborative trip sharing (local network / export)",
+        "Navigation launch from itinerary items",
+        "Budget tracking with alerts"
+      ],
+      "keyMethods": [
+        "suspend fun createTrip(trip: Trip): Result<Trip>",
+        "suspend fun addItineraryItem(item: ItineraryItem): Result<ItineraryItem>",
+        "suspend fun updateItineraryItem(item: ItineraryItem): Result<Unit>",
+        "suspend fun reorderItinerary(tripId: Long, itemIds: List<Long>): Result<Unit>",
+        "suspend fun addPackingItem(item: PackingItem): Result<PackingItem>",
+        "suspend fun togglePacked(itemId: Long): Result<Unit>",
+        "suspend fun addExpense(expense: TravelExpense): Result<TravelExpense>",
+        "suspend fun getExpenseSummary(tripId: Long): Result<ExpenseSummary>",
+        "suspend fun settleExpenses(tripId: Long): Result<List<Settlement>>",
+        "suspend fun addDocument(doc: TravelDocument): Result<TravelDocument>",
+        "suspend fun downloadOfflineMap(region: OfflineMapRegion): Result<Unit>",
+        "suspend fun parseConfirmationEmail(emailContent: String): Result<List<ItineraryItem>>",
+        "fun observeTrip(tripId: Long): Flow<Trip?>",
+        "fun observeItineraryForDay(tripId: Long, day: Int): Flow<List<ItineraryItem>>"
+      ],
+      "dependencies": ["Application", "TravelRepository", "CoroutineScope", "WorkManager", "MapLibre", "EmailParser", "CurrencyConverter"]
+    },
+    "viewModel": {
+      "name": "TravelViewModel",
+      "pattern": "MVI with StateFlow + sealed UiEvent",
+      "state": "sealed interface TravelState { data class TRIP_LIST(val trips: List<Trip>, val filter: TripFilter) : TravelState; data class TRIP_DETAIL(val trip: Trip, val itinerary: Map<Int, List<ItineraryItem>>, val packingProgress: Pair<Int, Int>, val budgetSummary: ExpenseSummary) : TravelState; data class ITINERARY_BUILDER(val tripId: Long, val day: Int, val items: List<ItineraryItem>, val conflicts: List<TimeConflict>) : TravelState; data class PACKING_LIST(val tripId: Long, val items: List<PackingItem>, val byCategory: Map<PackingCategory, List<PackingItem>>) : TravelState; data class EXPENSE_TRACKER(val tripId: Long, val expenses: List<TravelExpense>, val summary: ExpenseSummary, val settlements: List<Settlement>) : TravelState; data class DOCUMENTS(val tripId: Long, val documents: List<TravelDocument>, val expiringSoon: List<TravelDocument>) : TravelState; data class OFFLINE_MAPS(val tripId: Long, val regions: List<OfflineMapRegion>) : TravelState; data class ERROR(val message: String) : TravelState }",
+      "events": "sealed interface TravelUiEvent { data class CreateTrip(val trip: Trip) : TravelUiEvent; data class UpdateTrip(val trip: Trip) : TravelUiEvent; data class SelectTrip(val tripId: Long) : TravelUiEvent; data class AddItineraryItem(val item: ItineraryItem) : TravelUiEvent; data class UpdateItineraryItem(val item: ItineraryItem) : TravelUiEvent; data class DeleteItineraryItem(val itemId: Long) : TravelUiEvent; data class ReorderItinerary(val tripId: Long, val itemIds: List<Long>) : TravelUiEvent; data class AddPackingItem(val item: PackingItem) : TravelUiEvent; data class TogglePacked(val itemId: Long) : TravelUiEvent; data class AddExpense(val expense: TravelExpense) : TravelUiEvent; data class SettleExpenses(val tripId: Long) : TravelUiEvent; data class AddDocument(val doc: TravelDocument) : TravelUiEvent; data class DownloadMap(val region: OfflineMapRegion) : TravelUiEvent; data class ParseConfirmation(val emailContent: String) : TravelUiEvent; data class NavigateToDay(val tripId: Long, val day: Int) : TravelUiEvent; data class NavigateBack() : TravelUiEvent }",
+      "keyMethods": [
+        "fun onEvent(event: TravelUiEvent)",
+        "val travelState: StateFlow<TravelState>"
+      ]
+    },
+    "composeScreen": {
+      "name": "TravelScreen",
+      "components": [
+        "TripList - cards with status badges, date countdown, progress rings",
+        "TripDashboard - overview with itinerary timeline, packing progress, budget",
+        "ItineraryBuilder - day tabs, drag-drop items, conflict warnings, map view",
+        "PackingList - categorized, checkboxes, weight tracker, templates",
+        "ExpenseTracker - list, category charts, split calculator, settlement UI",
+        "DocumentVault - grid with type icons, expiry badges, quick view",
+        "OfflineMapsManager - region selector, download progress, storage usage",
+        "TripShare - QR code, export JSON, invite via contacts",
+        "TravelChecklist - pre-trip tasks with due dates"
+      ],
+      "layout": "Top-level TripList, tap trip opens TripDashboard with bottom tabs: Itinerary / Packing / Expenses / Documents / Maps"
+    },
+    "navigationRoute": "travel",
+    "requiredPermissions": [
+      "android.permission.INTERNET",
+      "android.permission.ACCESS_FINE_LOCATION",
+      "android.permission.ACCESS_COARSE_LOCATION",
+      "android.permission.POST_NOTIFICATIONS",
+      "android.permission.READ_EXTERNAL_STORAGE",
+      "android.permission.WRITE_EXTERNAL_STORAGE"
+    ],
+    "mlIntegrationPoints": [
+        "Packing list generation: ML based on destination, dates, activities, duration",
+        "Expense categorization: text classification on description",
+        "Itinerary optimization: TSP solver for daily routes",
+        "Flight price prediction: time series on historical data",
+        "Document expiry alerts: date extraction from images (OCR)",
+        "Travel risk assessment: destination safety scoring"
+    ],
+    "wearOsConsiderations": [
+        "Next itinerary item complication with navigation launch",
+        "Packing progress complication",
+        "Expense quick-log via voice",
+        "Flight gate/terminal change alerts",
+        "Offline map navigation (basic turn-by-turn haptics)",
+        "Timezone-aware current time display",
+        "Emergency document quick access (ICE)"
+    ]
+  },
+  "feature-home": {
+    "moduleName": "feature-home",
+    "purpose": "Matter/Thread smart home control, device groups, automations, energy monitoring, scenes, and local-first privacy",
+    "domainModels": [
+      {
+        "name": "SmartDevice",
+        "file": "HomeModels.kt",
+        "definition": "@Entity(tableName = \"SmartDevice\")\ndata class SmartDevice(\n    @PrimaryKey(autoGenerate = true) val id: Long = 0,\n    val matterNodeId: Long?,\n    val name: String,\n    val type: DeviceType,\n    val manufacturer: String?,\n    val model: String?,\n    val firmwareVersion: String?,\n    val roomId: Long?,\n    val groupIds: List<Long> = emptyList(),\n    val capabilities: List<DeviceCapability> = emptyList(),\n    val currentState: Map<String, Any> = emptyMap(),\n    val isOnline: Boolean = false,\n    val isMatterCertified: Boolean = false,\n    val threadNetworkId: String?,\n    val ipAddress: String?,\n    val port: Int = 5540,\n    val lastSeen: Instant?,\n    val pairedAt: Instant?,\n    val metadata: Map<String, String> = emptyMap()\n)",
+        "enums": [
+          "enum class DeviceType { LIGHT, SWITCH, OUTLET, THERMOSTAT, LOCK, SENSOR_MOTION, SENSOR_CONTACT, SENSOR_TEMPERATURE, SENSOR_HUMIDITY, SENSOR_AIR_QUALITY, CAMERA, DOORBELL, SPEAKER, TV, FAN, SHADE, VALVE, ROBOT_VACUUM, APPLIANCE, BRIDGE, CONTROLLER, OTHER }",
+          "enum class DeviceCapability { ON_OFF, LEVEL, COLOR_TEMPERATURE, COLOR_RGB, COLOR_HSV, TEMPERATURE_SETPOINT, TEMPERATURE_MEASURED, HUMIDITY_MEASURED, MOTION_DETECTED, CONTACT_OPEN, LOCK_STATE, ENERGY_METER, POWER_METER, VOLUME, MEDIA_PLAYBACK, FAN_SPEED, SHADE_POSITION, VALVE_POSITION, SCENE_ACTIVATION }"
+        ]
+      },
+      {
+        "name": "Room",
+        "file": "HomeModels.kt",
+        "definition": "@Entity(tableName = \"Room\")\ndata class Room(\n    @PrimaryKey(autoGenerate = true) val id: Long = 0,\n    val name: String,\n    val icon: String,\n    val floor: Int = 0,\n    val sortOrder: Int = 0,\n    val backgroundColor: Int?,\n    val isHidden: Boolean = false\n)"
+      },
+      {
+        "name": "DeviceGroup",
+        "file": "HomeModels.kt",
+        "definition": "@Entity(tableName = \"DeviceGroup\")\ndata class DeviceGroup(\n    @PrimaryKey(autoGenerate = true) val id: Long = 0,\n    val name: String,\n    val deviceIds: List<Long> = emptyList(),\n    val groupType: GroupType = GroupType.CUSTOM,\n    val icon: String = \"group\",\n    val color: Int = 0xFF3F51B5\n)",
+        "enums": [
+          "enum class GroupType { ROOM, FUNCTIONAL, CUSTOM, MATTER_GROUP }"
+        ]
+      },
+      {
+        "name": "Scene",
+        "file": "HomeModels.kt",
+        "definition": "@Entity(tableName = \"Scene\")\ndata class Scene(\n    @PrimaryKey(autoGenerate = true) val id: Long = 0,\n    val name: String,\n    val icon: String,\n    val deviceStates: List<SceneDeviceState> = emptyList(),\n    val isFavorite: Boolean = false,\n    val triggerType: SceneTrigger = SceneTrigger.MANUAL,\n    val schedule: SceneSchedule?\n)",
+        "related": [
+          "data class SceneDeviceState(val deviceId: Long, val capability: DeviceCapability, val value: Any)",
+          "enum class SceneTrigger { MANUAL, SCHEDULE, SENSOR, VOICE, GEOFENCE, AUTOMATION }",
+          "data class SceneSchedule(val cronExpression: String, val enabled: Boolean, val days: List<DayOfWeek>)"
+        ]
+      },
+      {
+        "name": "Automation",
+        "file": "HomeModels.kt",
+        "definition": "@Entity(tableName = \"Automation\")\ndata class Automation(\n    @PrimaryKey(autoGenerate = true) val id: Long = 0,\n    val name: String,\n    val description: String?,\n    val triggers: List<AutomationTrigger> = emptyList(),\n    val conditions: List<AutomationCondition> = emptyList(),\n    val actions: List<AutomationAction> = emptyList(),\n    val isEnabled: Boolean = true,\n    val executionCount: Int = 0,\n    val lastExecuted: Instant?,\n    val createdAt: Instant = Instant.now()\n)",
+        "related": [
+          "sealed interface AutomationTrigger { data class DeviceStateChanged(val deviceId: Long, val capability: DeviceCapability, val operator: ConditionOperator, val value: Any) : AutomationTrigger; data class TimeTrigger(val time: LocalTime, val days: List<DayOfWeek>) : AutomationTrigger; data class SunEventTrigger(val event: SunEvent, val offsetMinutes: Int) : AutomationTrigger; data class GeofenceTrigger(val geofenceId: Long, val event: GeofenceEvent) : AutomationTrigger; data class VoiceTrigger(val phrase: String) : AutomationTrigger }",
+          "sealed interface AutomationCondition { data class DeviceStateCondition(val deviceId: Long, val capability: DeviceCapability, val operator: ConditionOperator, val value: Any) : AutomationCondition; data class TimeCondition(val start: LocalTime, val end: LocalTime, val days: List<DayOfWeek>) : AutomationCondition; data class ModeCondition(val mode: HomeMode) : AutomationCondition }",
+          "data class AutomationAction(val deviceId: Long, val capability: DeviceCapability, val value: Any, val delayMs: Long = 0)",
+          "enum class ConditionOperator { EQUALS, NOT_EQUALS, GREATER_THAN, LESS_THAN, GREATER_EQUAL, LESS_EQUAL, CONTAINS, BETWEEN }",
+          "enum class SunEvent { SUNRISE, SUNSET, CIVIL_DAWN, CIVIL_DUSK, NAUTICAL_DAWN, NAUTICAL_DUSK, ASTRONOMICAL_DAWN, ASTRONOMICAL_DUSK }",
+          "enum class GeofenceEvent { ENTER, EXIT, DWELL }",
+          "enum class HomeMode { HOME, AWAY, NIGHT, VACATION, CUSTOM }"
+        ]
+      },
+      {
+        "name": "EnergyReading",
+        "file": "HomeModels.kt",
+        "definition": "@Entity(tableName = \"EnergyReading\")\ndata class EnergyReading(\n    @PrimaryKey(autoGenerate = true) val id: Long = 0,\n    val deviceId: Long,\n    val timestamp: Instant = Instant.now(),\n    val powerWatts: Float,\n    val energyKwh: Float,\n    val voltage: Float?,\n    val current: Float?,\n    val powerFactor: Float?\n)"
+      },
+      {
+        "name": "MatterFabric",
+        "file": "HomeModels.kt",
+        "definition": "@Entity(tableName = \"MatterFabric\")\ndata class MatterFabric(\n    @PrimaryKey(autoGenerate = true) val id: Long = 0,\n    val fabricId: Long,\n    val vendorId: Int,\n    val fabricLabel: String,\n    val rootCert: String,\n    val noc: String,\n    val icac: String,\n    val isActive: Boolean = true,\n    val createdAt: Instant = Instant.now()\n)"
+      }
+    ],
+    "daoInterfaces": [
+      {
+        "name": "SmartDeviceDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(device: SmartDevice): Long",
+          "@Query(\"SELECT * FROM SmartDevice WHERE roomId = :roomId ORDER BY name\") suspend fun getByRoom(roomId: Long): List<SmartDevice>",
+          "@Query(\"SELECT * FROM SmartDevice WHERE type = :type\") suspend fun getByType(type: DeviceType): List<SmartDevice>",
+          "@Query(\"SELECT * FROM SmartDevice WHERE isOnline = 1\") fun observeOnlineDevices(): Flow<List<SmartDevice>>",
+          "@Query(\"UPDATE SmartDevice SET currentState = :state, isOnline = :online, lastSeen = :seen WHERE id = :id\") suspend fun updateState(id: Long, state: Map<String, Any>, online: Boolean, seen: Instant): Int"
+        ]
+      },
+      {
+        "name": "RoomDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(room: Room): Long",
+          "@Query(\"SELECT * FROM Room WHERE isHidden = 0 ORDER BY floor, sortOrder\") fun observeVisibleRooms(): Flow<List<Room>>"
+        ]
+      },
+      {
+        "name": "DeviceGroupDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(group: DeviceGroup): Long",
+          "@Query(\"SELECT * FROM DeviceGroup ORDER BY name\") fun observeAllGroups(): Flow<List<DeviceGroup>>"
+        ]
+      },
+      {
+        "name": "SceneDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(scene: Scene): Long",
+          "@Query(\"SELECT * FROM Scene WHERE isFavorite = 1 ORDER BY name\") fun observeFavorites(): Flow<List<Scene>>",
+          "@Query(\"SELECT * FROM Scene WHERE triggerType = :trigger\") suspend fun getByTrigger(trigger: SceneTrigger): List<Scene>"
+        ]
+      },
+      {
+        "name": "AutomationDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(automation: Automation): Long",
+          "@Query(\"SELECT * FROM Automation WHERE isEnabled = 1\") fun observeEnabledAutomations(): Flow<List<Automation>>",
+          "@Query(\"UPDATE Automation SET executionCount = executionCount + 1, lastExecuted = :time WHERE id = :id\") suspend fun recordExecution(id: Long, time: Instant): Int"
+        ]
+      },
+      {
+        "name": "EnergyReadingDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(reading: EnergyReading): Long",
+          "@Query(\"SELECT * FROM EnergyReading WHERE deviceId = :deviceId AND timestamp BETWEEN :start AND :end ORDER BY timestamp\") suspend fun getForDevice(deviceId: Long, start: Instant, end: Instant): List<EnergyReading>",
+          "@Query(\"SELECT SUM(energyKwh) FROM EnergyReading WHERE timestamp BETWEEN :start AND :end\") suspend fun getTotalEnergy(start: Instant, end: Instant): Float?"
+        ]
+      }
+    ],
+    "engineManager": {
+      "name": "HomeAutomationEngine",
+      "type": "Singleton",
+      "responsibilities": [
+        "Matter/Thread commissioning and device pairing",
+        "Local device control (no cloud dependency)",
+        "Device state synchronization and caching",
+        "Group and scene management",
+        "Automation engine (trigger → condition → action evaluation)",
+        "Energy monitoring and cost calculation",
+        "Matter fabric management (multi-admin support)",
+        "Thread network diagnostics",
+        "OTA firmware update coordination",
+        "Bridge/hub detection and management",
+        "Local dashboard WebSocket server for web UI",
+        "Integration with Voice, Calendar, Safety, Context",
+        "Backup/restore of home configuration"
+      ],
+      "keyMethods": [
+        "suspend fun commissionMatterDevice(qrCode: String): Result<SmartDevice>",
+        "suspend fun pairThreadDevice(dataset: ThreadDataset): Result<SmartDevice>",
+        "suspend fun controlDevice(deviceId: Long, capability: DeviceCapability, value: Any): Result<Unit>",
+        "suspend fun activateScene(sceneId: Long): Result<Unit>",
+        "suspend fun createGroup(group: DeviceGroup): Result<DeviceGroup>",
+        "suspend fun createScene(scene: Scene): Result<Scene>",
+        "suspend fun createAutomation(automation: Automation): Result<Automation>",
+        "suspend fun evaluateAutomations(trigger: AutomationTrigger): Result<Unit>",
+        "fun observeDeviceState(deviceId: Long): Flow<Map<String, Any>>",
+        "fun observeRoomDevices(roomId: Long): Flow<List<SmartDevice>>",
+        "suspend fun getEnergySummary(period: EnergyPeriod): Result<EnergySummary>",
+        "suspend fun exportConfiguration(): Result<String>",
+        "suspend fun importConfiguration(json: String): Result<Unit>"
+      ],
+      "dependencies": ["Application", "HomeRepository", "CoroutineScope", "MatterController", "ThreadNetwork", "WorkManager", "ContextEngine"]
+    },
+    "viewModel": {
+      "name": "HomeViewModel",
+      "pattern": "MVI with StateFlow + sealed UiEvent",
+      "state": "sealed interface HomeState { data class DASHBOARD(val rooms: List<RoomWithDevices>, val favorites: List<Scene>, val energySummary: EnergySummary, val alerts: List<DeviceAlert>) : HomeState; data class ROOM_VIEW(val room: Room, val devices: List<SmartDevice>, val groups: List<DeviceGroup>) : HomeState; data class DEVICE_CONTROL(val device: SmartDevice, val capabilities: List<DeviceCapability>) : HomeState; data class SCENES(val scenes: List<Scene>, val favorites: List<Scene>) : HomeState; data class AUTOMATIONS(val automations: List<Automation>) : HomeState; data class ENERGY(val summary: EnergySummary, val byDevice: List<DeviceEnergy>, val history: List<EnergyPoint>) : HomeState; data class MATTER_SETUP(val step: SetupStep, val discoveredDevices: List<DiscoveredDevice>) : HomeState; data class ERROR(val message: String) : HomeState }",
+      "events": "sealed interface HomeUiEvent { data class ControlDevice(val deviceId: Long, val capability: DeviceCapability, val value: Any) : HomeUiEvent; data class ActivateScene(val sceneId: Long) : HomeUiEvent; data class CreateScene(val scene: Scene) : HomeUiEvent; data class CreateAutomation(val automation: Automation) : HomeUiEvent; data class ToggleAutomation(val automationId: Long, val enabled: Boolean) : HomeUiEvent; data class CreateGroup(val group: DeviceGroup) : HomeUiEvent; data class AddDeviceToGroup(val groupId: Long, val deviceId: Long) : HomeUiEvent; data class CommissionMatterDevice(val qrCode: String) : HomeUiEvent; data class PairThreadDevice(val dataset: ThreadDataset) : HomeUiEvent; data class RefreshDevices() : HomeUiEvent; data class ViewEnergyDetails(val deviceId: Long) : HomeUiEvent; data class NavigateToRoom(val roomId: Long) : HomeUiEvent; data class NavigateBack() : HomeUiEvent }",
+      "keyMethods": [
+        "fun onEvent(event: HomeUiEvent)",
+        "val homeState: StateFlow<HomeState>"
+      ]
+    },
+    "composeScreen": {
+      "name": "HomeScreen",
+      "components": [
+        "Dashboard - favorite scenes, energy summary, alerts, quick room access",
+        "RoomView - grid of device cards with inline controls (slider, toggle, color picker)",
+        "DeviceControl - full-screen per device with all capabilities",
+        "SceneManager - list with activation buttons, favorite stars, editor",
+        "AutomationBuilder - visual trigger/condition/action flow builder",
+        "EnergyDashboard - real-time power, daily/monthly charts, cost projection",
+        "MatterCommissioning - QR scanner, Thread dataset input, progress",
+        "GroupControl - unified control for device groups",
+        "HomeModes - Home/Away/Night/Vacation quick toggle"
+      ],
+      "layout": "Bottom tabs: Dashboard / Rooms / Scenes / Automations / Energy. Dashboard shows overview with FAB for new scene/automation"
+    },
+    "navigationRoute": "home",
+    "requiredPermissions": [
+      "android.permission.INTERNET",
+      "android.permission.ACCESS_WIFI_STATE",
+      "android.permission.CHANGE_WIFI_STATE",
+      "android.permission.ACCESS_NETWORK_STATE",
+      "android.permission.NEARBY_WIFI_DEVICES",
+      "android.permission.BLUETOOTH_CONNECT",
+      "android.permission.BLUETOOTH_SCAN",
+      "android.permission.POST_NOTIFICATIONS"
+    ],
+    "mlIntegrationPoints": [
+      "Automation suggestion: pattern mining from device usage",
+      "Energy anomaly detection: isolation forest on power readings",
+      "Occupancy inference: sensor fusion for Home/Away modes",
+      "Scene recommendation: contextual (time, weather, occupancy)",
+      "Device failure prediction: degradation trend analysis",
+      "Optimal temperature scheduling: RL agent for HVAC"
+    ],
+    "wearOsConsiderations": [
+      "Favorite scene complications (one-tap activate)",
+      "Home mode toggle complication",
+      "Critical alerts (leak, smoke, door open) with haptic",
+      "Light/group quick control via voice",
+      "Energy usage glance",
+      "Garage door / lock status complications",
+      "Offline device control via Thread border router on phone"
+    ]
+  },
+  "feature-backup": {
+    "moduleName": "feature-backup",
+    "purpose": "Encrypted export/import, cloud-optional user-controlled sync, differential backup, integrity verification, and disaster recovery",
+    "domainModels": [
+      {
+        "name": "BackupConfiguration",
+        "file": "BackupModels.kt",
+        "definition": "@Entity(tableName = \"BackupConfiguration\")\ndata class BackupConfiguration(\n    @PrimaryKey val id: Int = 1,\n    val encryptionEnabled: Boolean = true,\n    val encryptionAlgorithm: EncryptionAlgorithm = EncryptionAlgorithm.AES_256_GCM,\n    val keyDerivation: KeyDerivation = KeyDerivation.ARGON2ID,\n    val kdfIterations: Int = 3,\n    val kdfMemoryKb: Int = 65536,\n    val kdfParallelism: Int = 4,\n    val backupTargets: List<BackupTarget> = listOf(BackupTarget.DATABASE, BackupTarget.FILES, BackupTarget.PREFERENCES, BackupTarget.MEDIA),\n    val scheduleEnabled: Boolean = true,\n    val scheduleCron: String = \"0 3 * * *\",\n    val retentionDays: Int = 90,\n    val maxBackups: Int = 50,\n    val compressionEnabled: Boolean = true,\n    val compressionLevel: Int = 6,\n    val differentialEnabled: Boolean = true,\n    val integrityCheckEnabled: Boolean = true,\n    val cloudProviders: List<CloudProvider> = emptyList(),\n    val localPath: String = \"LifeOS/backups\",\n    val notifyOnSuccess: Boolean = false,\n    val notifyOnFailure: Boolean = true\n)",
+        "enums": [
+          "enum class EncryptionAlgorithm { AES_256_GCM, CHACHA20_POLY1305, XCHACHA20_POLY1305 }",
+          "enum class KeyDerivation { ARGON2ID, ARGON2I, PBKDF2_HMAC_SHA256, SCRYPT }",
+          "enum class BackupTarget { DATABASE, FILES, PREFERENCES, MEDIA, LOGS, ML_MODELS }",
+          "enum class CloudProvider { GOOGLE_DRIVE, DROPBOX, ONEDRIVE, NEXT_CLOUD, S3_COMPATIBLE, WEBDAV, NONE }"
+        ]
+      },
+      {
+        "name": "BackupRecord",
+        "file": "BackupModels.kt",
+        "definition": "@Entity(tableName = \"BackupRecord\")\ndata class BackupRecord(\n    @PrimaryKey(autoGenerate = true) val id: Long = 0,\n    val backupId: String,\n    val type: BackupType,\n    val status: BackupStatus,\n    val startTime: Instant,\n    val endTime: Instant?,\n    val sizeBytes: Long = 0,\n    val compressedSizeBytes: Long = 0,\n    val fileCount: Int = 0,\n    val checksum: String,\n    val checksumAlgorithm: ChecksumAlgorithm = ChecksumAlgorithm.SHA256,\n    val encryptionAlgorithm: EncryptionAlgorithm,\n    val differentialBaseId: String?,\n    val targets: List<BackupTarget> = emptyList(),\n    val cloudProvider: CloudProvider = CloudProvider.NONE,\n    val cloudPath: String?,\n    val errorMessage: String?,\n    val version: String = BuildConfig.VERSION_NAME\n)",
+        "enums": [
+          "enum class BackupType { FULL, DIFFERENTIAL, INCREMENTAL, MANUAL, SCHEDULED }",
+          "enum class BackupStatus { PENDING, RUNNING, COMPLETED, FAILED, VERIFYING, VERIFIED, CORRUPTED, DELETED }",
+          "enum class ChecksumAlgorithm { SHA256, SHA512, BLAKE3, XXHASH64 }"
+        ]
+      },
+      {
+        "name": "BackupManifest",
+        "file": "BackupModels.kt",
+        "definition": "data class BackupManifest(\n    val backupId: String,\n    val createdAt: Instant,\n    val version: String,\n    val schemaVersion: Int,\n    val targets: List<BackupTarget>,\n    val fileManifest: List<ManifestEntry>,\n    val databaseManifest: List<DatabaseManifestEntry>,\n    val totalSize: Long,\n    val totalCompressedSize: Long,\n    val encryptionInfo: EncryptionInfo,\n    val differentialInfo: DifferentialInfo?\n)",
+        "related": [
+          "data class ManifestEntry(val path: String, val size: Long, val compressedSize: Long, val checksum: String, val modifiedAt: Instant, val isEncrypted: Boolean)",
+          "data class DatabaseManifestEntry(val table: String, val rowCount: Int, val checksum: String)",
+          "data class EncryptionInfo(val algorithm: EncryptionAlgorithm, val kdf: KeyDerivation, val salt: String, val iv: String, val keyId: String)",
+          "data class DifferentialInfo(val baseBackupId: String, val changedFiles: List<String>, val newFiles: List<String>, val deletedFiles: List<String>)"
+        ]
+      },
+      {
+        "name": "CloudSyncConfig",
+        "file": "BackupModels.kt",
+        "definition": "@Entity(tableName = \"CloudSyncConfig\")\ndata class CloudSyncConfig(\n    @PrimaryKey(autoGenerate = true) val id: Long = 0,\n    val provider: CloudProvider,\n    val displayName: String,\n    val encryptedCredentials: String,\n    val rootPath: String,\n    val syncEnabled: Boolean = true,\n    val syncOnBackup: Boolean = true,\n    val syncOnRestore: Boolean = false,\n    val bandwidthLimitKbps: Int?,\n    val lastSync: Instant?,\n    val lastError: String?\n)"
+      },
+      {
+        "name": "RestoreSession",
+        "file": "BackupModels.kt",
+        "definition": "data class RestoreSession(\n    val sessionId: String,\n    val backupId: String,\n    val startTime: Instant,\n    val status: RestoreStatus,\n    val progress: Float,\n    val currentStep: String,\n    val totalSteps: Int,\n    val completedSteps: Int,\n    val errors: List<RestoreError>,\n    val selectedTargets: List<BackupTarget>\n)",
+        "enums": [
+          "enum class RestoreStatus { PREPARING, DOWNLOADING, VERIFYING, DECRYPTING, RESTORING_DATABASE, RESTORING_FILES, RESTORING_PREFERENCES, RESTORING_MEDIA, COMPLETED, FAILED, ROLLED_BACK }",
+          "data class RestoreError(val step: String, val message: String, val recoverable: Boolean)"
+        ]
+      }
+    ],
+    "daoInterfaces": [
+      {
+        "name": "BackupConfigurationDao",
+        "methods": [
+          "@Query(\"SELECT * FROM BackupConfiguration WHERE id = 1\") suspend fun getConfig(): BackupConfiguration?",
+          "@Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertConfig(config: BackupConfiguration): Long"
+        ]
+      },
+      {
+        "name": "BackupRecordDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(record: BackupRecord): Long",
+          "@Query(\"SELECT * FROM BackupRecord ORDER BY startTime DESC LIMIT :limit\") suspend fun getRecent(limit: Int): List<BackupRecord>",
+          "@Query(\"SELECT * FROM BackupRecord WHERE backupId = :id\") suspend fun getById(id: String): BackupRecord?",
+          "@Query(\"SELECT * FROM BackupRecord WHERE status = :status\") suspend fun getByStatus(status: BackupStatus): List<BackupRecord>",
+          "@Query(\"DELETE FROM BackupRecord WHERE id = :id\") suspend fun delete(id: Long): Int"
+        ]
+      },
+      {
+        "name": "CloudSyncConfigDao",
+        "methods": [
+          "@Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(config: CloudSyncConfig): Long",
+          "@Query(\"SELECT * FROM CloudSyncConfig WHERE syncEnabled = 1\") suspend fun getEnabledConfigs(): List<CloudSyncConfig>",
+          "@Query(\"UPDATE CloudSyncConfig SET lastSync = :time, lastError = :error WHERE id = :id\") suspend fun updateSyncStatus(id: Long, time: Instant?, error: String?): Int"
+        ]
+      }
+    ],
+    "engineManager": {
+      "name": "BackupEngine",
+      "type": "Singleton",
+      "responsibilities": [
+        "Full/differential/incremental backup orchestration",
+        "AES-256-GCM / ChaCha20-Poly1305 encryption with Argon2id KDF",
+        "Streaming compression (Zstandard / Brotli)",
+        "Database dump with schema versioning",
+        "File system backup with hard-link optimization",
+        "Media backup with thumbnail preservation",
+        "ML model export/import",
+        "Manifest generation with checksums (BLAKE3)",
+        "Integrity verification (checksum + decrypt test)",
+        "Differential backup: binary diff (bsdiff) or file-level",
+        "Cloud upload/download with resumable transfers",
+        "Multi-cloud provider support (rclone-compatible)",
+        "Scheduled backups via WorkManager",
+        "Retention policy enforcement",
+        "Point-in-time restore with progress",
+        "Selective restore (targets, tables, date range)",
+        "Disaster recovery: bootstrap from backup",
+        "Backup encryption key rotation",
+        "Backup health monitoring and alerts"
+      ],
+      "keyMethods": [
+        "suspend fun createBackup(type: BackupType, targets: List<BackupTarget> = emptyList()): Result<BackupRecord>",
+        "suspend fun createDifferentialBackup(baseBackupId: String): Result<BackupRecord>",
+        "suspend fun verifyBackup(backupId: String): Result<VerificationResult>",
+        "suspend fun restoreBackup(backupId: String, targets: List<BackupTarget>, options: RestoreOptions): Result<RestoreSession>",
+        "suspend fun listBackups(cloudProvider: CloudProvider? = null): Result<List<BackupRecord>>",
+        "suspend fun downloadFromCloud(backupId: String, provider: CloudProvider): Result<File>",
+        "suspend fun uploadToCloud(backupId: String, provider: CloudProvider): Result<Unit>",
+        "suspend fun deleteBackup(backupId: String, deleteFromCloud: Boolean = false): Result<Unit>",
+        "suspend fun rotateEncryptionKey(newPassphrase: String): Result<Unit>",
+        "suspend fun exportBackupKey(keyId: String, passphrase: String): Result<String>",
+        "suspend fun importBackupKey(keyData: String, passphrase: String): Result<Unit>",
+        "fun observeBackupProgress(): Flow<BackupProgress>",
+        "fun observeRestoreProgress(): Flow<RestoreSession>"
+      ],
+      "dependencies": ["Application", "BackupRepository", "CoroutineScope", "WorkManager", "SQLCipher", "Zstd-JNI", "BLAKE3-JNI", "rclone-wrapper", "OKHttp"]
+    },
+    "viewModel": {
+      "name": "BackupViewModel",
+      "pattern": "MVI with StateFlow + sealed UiEvent",
+      "state": "sealed interface BackupState { data class DASHBOARD(val config: BackupConfiguration, val recentBackups: List<BackupRecord>, val nextScheduled: Instant?, val storageUsage: StorageUsage, val cloudStatus: List<CloudSyncStatus>) : BackupState; data class BACKUP_PROGRESS(val record: BackupRecord, val progress: Float, val currentFile: String?, val speed: String) : BackupState; data class RESTORE_PROGRESS(val session: RestoreSession) : BackupState; data class VERIFICATION_RESULT(val record: BackupRecord, val result: VerificationResult) : BackupState; data class CONFIGURATION(val config: BackupConfiguration, val availableProviders: List<CloudProvider>) : BackupState; data class CLOUD_SETUP(val provider: CloudProvider, val step: SetupStep) : BackupState; data class RESTORE_OPTIONS(val backup: BackupRecord, val availableTargets: List<BackupTarget>) : BackupState; data class DISASTER_RECOVERY(val backups: List<BackupRecord>) : BackupState; data class ERROR(val message: String) : BackupState }",
+      "events": "sealed interface BackupUiEvent { data class StartBackup(val type: BackupType, val targets: List<BackupTarget>) : BackupUiEvent; data class StartDifferentialBackup(val baseBackupId: String) : BackupUiEvent; data class VerifyBackup(val backupId: String) : BackupUiEvent; data class RestoreBackup(val backupId: String, val targets: List<BackupTarget>, val options: RestoreOptions) : BackupUiEvent; data class DeleteBackup(val backupId: String, val deleteFromCloud: Boolean) : BackupUiEvent; data class UpdateConfiguration(val config: BackupConfiguration) : BackupUiEvent; data class AddCloudProvider(val config: CloudSyncConfig) : BackupUiEvent; data class RemoveCloudProvider(val configId: Long) : BackupUiEvent; data class SyncToCloud(val backupId: String, val provider: CloudProvider) : BackupUiEvent; data class SyncFromCloud(val provider: CloudProvider) : BackupUiEvent; data class RotateKey(val newPassphrase: String) : BackupUiEvent; data class ExportKey(val keyId: String, val passphrase: String) : BackupUiEvent; data class ImportKey(val keyData: String, val passphrase: String) : BackupUiEvent; data class ViewDisasterRecovery() : BackupUiEvent; data class NavigateBack() : BackupUiEvent }",
+      "keyMethods": [
+        "fun onEvent(event: BackupUiEvent)",
+        "val backupState: StateFlow<BackupState>"
+      ]
+    },
+    "composeScreen": {
+      "name": "BackupScreen",
+      "components": [
+        "Dashboard - last backup status, next scheduled, storage usage, cloud sync status",
+        "BackupHistory - list with type badges, size, duration, verification status",
+        "BackupProgress - real-time progress with file list, speed, ETA",
+        "RestoreWizard - step-by-step: select backup → select targets → verify → restore",
+        "RestoreProgress - detailed step progress with rollback option",
+        "Configuration - encryption, schedule, retention, targets, compression",
+        "CloudProviders - OAuth setup, connection test, sync preferences",
+        "VerificationReport - checksums, file counts, integrity details",
+        "DisasterRecovery - emergency restore from external media/QR code",
+        "KeyManagement - key rotation, export/import, paper backup QR"
+      ],
+      "layout": "Top tabs: Dashboard / History / Configure / Cloud / Keys. Dashboard shows quick actions: Backup Now, Verify Latest, Restore"
+    },
+    "navigationRoute": "backup",
+    "requiredPermissions": [
+      "android.permission.INTERNET",
+      "android.permission.ACCESS_NETWORK_STATE",
+      "android.permission.READ_EXTERNAL_STORAGE",
+      "android.permission.WRITE_EXTERNAL_STORAGE",
+      "android.permission.MANAGE_EXTERNAL_STORAGE",
+      "android.permission.POST_NOTIFICATIONS",
+      "android.permission.FOREGROUND_SERVICE_DATA_SYNC"
+    ],
+    "mlIntegrationPoints": [
+      "Backup size prediction: regression on historical data",
+      "Optimal schedule prediction: user behavior + battery + network",
+      "Corruption detection: anomaly detection on checksums",
+      "Differential efficiency: ML to choose diff vs full",
+      "Restore time estimation: based on backup size + device speed",
+      "Importance scoring: which data to prioritize in limited space"
+    ],
+    "wearOsConsiderations": [
+      "Backup status complication (last success, next scheduled)",
+      "Critical backup failure alert with haptic",
+      "Quick \"Backup Now\" from watch (triggers phone)",
+      "Restore progress monitoring",
+      "Cloud sync status glance"
+    ]
+  }
+}

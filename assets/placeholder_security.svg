@@ -1,0 +1,73 @@
+<svg width="800" height="500" xmlns="http://www.w3.org/2000/svg">
+  <rect width="800" height="500" fill="#f5f5f5"/>
+  <text x="400" y="40" text-anchor="middle" font-family="Arial" font-size="24" font-weight="bold" fill="#333">Figure 5.1: Security Architecture</text>
+  <text x="400" y="70" text-anchor="middle" font-family="Arial" font-size="14" fill="#666">[Placeholder - Insert Security Architecture Diagram Here]</text>
+  
+  <!-- User -->
+  <rect x="50" y="100" width="150" height="80" rx="12" fill="#e3f2fd" stroke="#1976d2" stroke-width="2"/>
+  <text x="125" y="135" text-anchor="middle" font-family="Arial" font-size="14" font-weight="bold" fill="#1976d2">👤 User</text>
+  <text x="125" y="160" text-anchor="middle" font-family="Arial" font-size="11" fill="#666">Biometric Auth</text>
+  
+  <!-- Biometric Prompt -->
+  <path d="M125 180 L125 200" stroke="#1976d2" stroke-width="2" marker-end="url(#arrowhead)"/>
+  <rect x="50" y="200" width="150" height="60" rx="8" fill="#bbdefb"/>
+  <text x="125" y="235" text-anchor="middle" font-family="Arial" font-size="12" font-weight="bold" fill="#1976d2">BiometricPrompt</text>
+  <text x="125" y="255" text-anchor="middle" font-family="Arial" font-size="10" fill="#666">Fingerprint / Face</text>
+  
+  <!-- Keystore -->
+  <path d="M125 260 L125 280" stroke="#1976d2" stroke-width="2" marker-end="url(#arrowhead)"/>
+  <rect x="50" y="280" width="150" height="60" rx="8" fill="#fff3e0" stroke="#f57c00" stroke-width="2"/>
+  <text x="125" y="315" text-anchor="middle" font-family="Arial" font-size="12" font-weight="bold" fill="#f57c00">Android Keystore</text>
+  <text x="125" y="335" text-anchor="middle" font-family="Arial" font-size="10" fill="#666">Hardware-backed key</text>
+  
+  <!-- SQLCipher Key -->
+  <path d="M125 340 L125 360" stroke="#f57c00" stroke-width="2" marker-end="url(#arrowhead)"/>
+  <rect x="50" y="360" width="150" height="60" rx="8" fill="#fce4ec" stroke="#c2185b" stroke-width="2"/>
+  <text x="125" y="395" text-anchor="middle" font-family="Arial" font-size="12" font-weight="bold" fill="#c2185b">SQLCipher Key</text>
+  <text x="125" y="415" text-anchor="middle" font-family="Arial" font-size="10" fill="#666">AES-256</text>
+  
+  <!-- Database -->
+  <path d="M125 420 L125 440" stroke="#c2185b" stroke-width="2" marker-end="url(#arrowhead)"/>
+  <rect x="250" y="100" width="300" height="360" rx="12" fill="#fff" stroke="#388e3c" stroke-width="2"/>
+  <text x="400" y="135" text-anchor="middle" font-family="Arial" font-size="16" font-weight="bold" fill="#388e3c">🔒 Encrypted Database (Room + SQLCipher)</text>
+  
+  <!-- Tables -->
+  <rect x="270" y="160" width="260" height="40" rx="5" fill="#e8f5e9"/>
+  <text x="400" y="188" text-anchor="middle" font-family="Arial" font-size="12" fill="#333">health_vitals, sleep_sessions, workout_sessions</text>
+  <rect x="270" y="210" width="260" height="40" rx="5" fill="#e8f5e9"/>
+  <text x="400" y="238" text-anchor="middle" font-family="Arial" font-size="12" fill="#333">finance_transactions, budgets</text>
+  <rect x="270" y="260" width="260" height="40" rx="5" fill="#e8f5e9"/>
+  <text x="400" y="288" text-anchor="middle" font-family="Arial" font-size="12" fill="#333">calendar_events, daily_schedules</text>
+  <rect x="270" y="310" width="260" height="40" rx="5" fill="#e8f5e9"/>
+  <text x="400" y="338" text-anchor="middle" font-family="Arial" font-size="12" fill="#333">focus_sessions, focus_blocks</text>
+  <rect x="270" y="360" width="260" height="40" rx="5" fill="#e8f5e9"/>
+  <text x="400" y="388" text-anchor="middle" font-family="Arial" font-size="12" fill="#333">safety_contacts, safety_events</text>
+  <rect x="270" y="410" width="260" height="40" rx="5" fill="#e8f5e9"/>
+  <text x="400" y="438" text-anchor="middle" font-family="Arial" font-size="12" fill="#333">lifelog_entries, ai_vector_entries</text>
+  <rect x="270" y="460" width="260" height="40" rx="5" fill="#fff3e0"/>
+  <text x="400" y="488" text-anchor="middle" font-family="Arial" font-size="12" fill="#f57c00">automation_rules, executions</text>
+  
+  <!-- Network (Optional) -->
+  <rect x="600" y="100" width="150" height="120" rx="12" fill="#fff" stroke="#ddd" stroke-width="1" stroke-dasharray="5,5"/>
+  <text x="675" y="135" text-anchor="middle" font-family="Arial" font-size="12" font-weight="bold" fill="#999">☁️ Cloud (Optional)</text>
+  <text x="675" y="165" text-anchor="middle" font-family="Arial" font-size="10" fill="#999">Encrypted Backup</text>
+  <text x="675" y="185" text-anchor="middle" font-family="Arial" font-size="10" fill="#999">User Opt-in Only</text>
+  <text x="675" y="205" text-anchor="middle" font-family="Arial" font-size="10" fill="#999">No Telemetry</text>
+  
+  <!-- Permissions -->
+  <rect x="600" y="250" width="150" height="210" rx="12" fill="#fff" stroke="#f57c00" stroke-width="1" stroke-dasharray="5,5"/>
+  <text x="675" y="285" text-anchor="middle" font-family="Arial" font-size="12" font-weight="bold" fill="#f57c00">🔐 Runtime Permissions</text>
+  <text x="675" y="315" text-anchor="middle" font-family="Arial" font-size="10" fill="#333">Health Connect</text>
+  <text x="675" y="335" text-anchor="middle" font-family="Arial" font-size="10" fill="#333">Location (Foreground)</text>
+  <text x="675" y="355" text-anchor="middle" font-family="Arial" font-size="10" fill="#333">BLE Scan</text>
+  <text x="675" y="375" text-anchor="middle" font-family="Arial" font-size="10" fill="#333">Camera / Mic</text>
+  <text x="675" y="395" text-anchor="middle" font-family="Arial" font-size="10" fill="#333">Device Admin (Focus)</text>
+  <text x="675" y="415" text-anchor="middle" font-family="Arial" font-size="10" fill="#333">SMS / Call (SOS)</text>
+  <text x="675" y="435" text-anchor="middle" font-family="Arial" font-size="10" fill="#333">Notification Access</text>
+  
+  <defs>
+    <marker id="arrowhead" markerWidth="8" markerHeight="5" refX="8" refY="2.5" orient="auto">
+      <polygon points="0 0, 8 2.5, 0 5" fill="#999"/>
+    </marker>
+  </defs>
+</svg>
